@@ -1,0 +1,12 @@
+.venv/
+node_modules/
+__pycache__/
+build/
+cdk.out/
+.localdata/
+frontend/dist/
+rust/target/
+rust/.source-downloads/
+rust/.tmp/
+# Real deployment settings (copy infra/environments.example.json).
+infra/environments.json

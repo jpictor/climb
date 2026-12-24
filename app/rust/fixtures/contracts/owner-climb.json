@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "climb_id": "0000000000000000",
+  "label": "SYNTHETIC_LABEL",
+  "filename": "SYNTHETIC_FILE.gpx",
+  "status": "READY",
+  "pack_weight_lb": 0.0,
+  "notes": "SYNTHETIC_PRIVATE_NOTE",
+  "settings": {
+    "body_weight_lb": 0.0,
+    "resting_hr_bpm": 0,
+    "timezone": "Etc/UTC"
+  },
+  "labels": {
+    "version": 1,
+    "terrain": [
+      {
+        "start_s": 0.0,
+        "end_s": 60.0,
+        "kind": "trail"
+      }
+    ],
+    "surface": [
+      {
+        "start_s": 10.0,
+        "end_s": 20.0,
+        "kind": "snow"
+      }
+    ],
+    "travel_mode": [
+      {
+        "start_s": 12.0,
+        "end_s": 18.0,
+        "kind": "snowshoe"
+      }
+    ],
+    "perceived_effort": "steady",
+    "footwear": "boots",
+    "notes": "SYNTHETIC_PRIVATE_NOTE"
+  },
+  "derived": {
+    "version": 1,
+    "ascent_moving_minutes": 1.0,
+    "shares": {
+      "surface_snow": 0.2,
+      "travel_mode_snowshoe": 0.1
+    },
+    "fill_overlap": 0.0
+  },
+  "weather": {
+    "version": 1,
+    "generated_at": "2026-01-02T03:04:05Z",
+    "layers": {
+      "temperature_c": [],
+      "wind_kmh": [],
+      "wind_chill_c": [],
+      "precipitation": [],
+      "snow_ground": []
+    },
+    "suggestions": [],
+    "source_summary": {
+      "hrrr": {
+        "available": true,
+        "modeled": true
+      }
+    },
+    "sources": [
+      {
+        "source": "hrrr",
+        "product": "hrrr",
+        "source_version": "hrrr_operational",
+        "modeled": true,
+        "native_valid_from": "2026-01-02T03:00:00Z",
+        "native_valid_to": "2026-01-02T04:00:00Z",
+        "spatial_resolution_m": 3000.0,
+        "temporal_resolution_s": 3600,
+        "source_age_s": 300,
+        "interpolation": [
+          "linear_hourly"
+        ],
+        "limitations": [
+          "modeled_estimate"
+        ],
+        "evidence": [
+          "modeled"
+        ]
+      }
+    ]
+  }
+}

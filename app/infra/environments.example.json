@@ -1,0 +1,36 @@
+{
+  "account": "111111111111",
+  "region": "us-east-1",
+  "hostedZoneId": "Z0000000000EXAMPLE",
+  "zoneName": "example.com",
+  "certificateArn": "arn:aws:acm:us-east-1:111111111111:certificate/00000000-0000-0000-0000-000000000000",
+  "environments": {
+    "dev": {
+      "domain": "climb-dev.example.com",
+      "cognitoDomainPrefix": "climb-example-dev",
+      "identityProviders": [],
+      "allowEmailSignIn": true,
+      "sesFromEmail": "noreply@example.com",
+      "researchClient": true,
+      "sysops": [],
+      "maxUsers": 20,
+      "alarmEmails": [
+        "you@example.com"
+      ],
+      "retainData": false
+    },
+    "prod": {
+      "domain": "climb.example.com",
+      "cognitoDomainPrefix": "climb-example",
+      "identityProviders": [],
+      "allowEmailSignIn": true,
+      "sesFromEmail": "noreply@example.com",
+      "sysops": [],
+      "maxUsers": 20,
+      "alarmEmails": [
+        "you@example.com"
+      ],
+      "retainData": true
+    }
+  }
+}

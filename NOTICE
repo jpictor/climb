@@ -1,0 +1,8 @@
+Climb
+Copyright 2026 Pictor Labs
+
+This product includes software developed at Pictor Labs.
+
+The NOAA HRRR GRIB2 fixtures in app/rust/fixtures/public/hrrr/ are byte ranges of NOAA
+High-Resolution Rapid Refresh model output, a United States government work in the public
+domain in the United States (sources listed in app/rust/fixtures/public/public-fixture-manifest.json).

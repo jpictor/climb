@@ -1,0 +1,17 @@
+{
+  "version": "2.0",
+  "rawPath": "/api/sysop/status",
+  "requestContext": {
+    "authorizer": {
+      "jwt": {
+        "claims": {
+          "sub": "SYNTHETIC_SUB",
+          "cognito:groups": "[sysop]"
+        }
+      }
+    },
+    "http": {"method": "POST"}
+  },
+  "body": "e30=",
+  "isBase64Encoded": true
+}

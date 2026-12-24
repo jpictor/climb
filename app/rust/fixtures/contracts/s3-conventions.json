@@ -1,0 +1,15 @@
+{
+  "raw": "raw/SYNTHETIC_SUB/0000000000000000.gpx",
+  "result": "results/SYNTHETIC_SUB/0000000000000000.json",
+  "reprocess_event": {
+    "reprocess": [
+      {"user": "SYNTHETIC_SUB", "climb_id": "0000000000000000"}
+    ]
+  },
+  "eventbridge_event": {
+    "detail": {
+      "bucket": {"name": "SYNTHETIC_BUCKET"},
+      "object": {"key": "raw/SYNTHETIC_SUB/0000000000000000.gpx"}
+    }
+  }
+}

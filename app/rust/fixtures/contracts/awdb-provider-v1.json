@@ -1,0 +1,23 @@
+[
+  {
+    "stationTriplet": "000:WA:SNTL",
+    "dataTimeZone": -8,
+    "data": [
+      {
+        "stationElement": {"elementCode": "TOBS", "storedUnitCode": "degF"},
+        "values": [
+          {"date": "2000-01-01 00:00", "value": 32.0, "flags": []},
+          {"date": "2000-01-01 01:00", "value": null, "flags": []},
+          {"date": "2000-01-01 02:00", "value": 34.0, "flags": ["R"]}
+        ]
+      },
+      {
+        "stationElement": {"elementCode": "PREC", "storedUnitCode": "in"},
+        "values": [
+          {"date": "2000-01-01 00:00", "value": 1.0, "flags": []},
+          {"date": "2000-01-01 01:00", "value": 1.2, "flags": []}
+        ]
+      }
+    ]
+  }
+]

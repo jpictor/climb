@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Research CLI for the Climb app (see README.md, "Research"). Uses app/.venv and app/backend/climb_core.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+PY="$ROOT/app/.venv/bin/python"
+[[ -x "$PY" ]] || { echo "error: $PY not found; set up app/.venv first (README.md, Setup)" >&2; exit 1; }
+export PYTHONPATH="$HERE:$ROOT/app/backend${PYTHONPATH:+:$PYTHONPATH}"
+exec "$PY" -m climb_lab "$@"

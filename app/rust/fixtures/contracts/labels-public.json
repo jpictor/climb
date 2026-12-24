@@ -1,0 +1,5 @@
+{
+  "terrain": [{"start_s": 0.0, "end_s": 60.0, "kind": "trail"}],
+  "shares": {"surface_snow": 0.2, "travel_mode_snowshoe": 0.1},
+  "fill_overlap": 0.0
+}

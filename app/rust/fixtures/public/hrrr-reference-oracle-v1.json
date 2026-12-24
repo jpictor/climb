@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "referenceDecoder": {
+    "name": "independent WMO GRIB2 packed-data oracle",
+    "version": "1",
+    "implementation": "Test-only decoder for templates 5.0 and 5.3; it does not call the grib crate, FFI, native code, or an external process.",
+    "comparison": "Every one of 1905141 packed values is compared with the production pure-Rust decoder. Fixed samples and extrema below are coordinate-free durable evidence.",
+    "specification": "WMO GRIB2 edition 2 templates 5.0 and 5.3",
+    "tolerances": {"temperatureWind": 0.0001, "precipitationSnowDepth": 0.001, "categorical": 0.0}
+  },
+  "sources": [
+    {"fixture":"hrrr-20261212-t15-f01-apcp.grib2","sha256":"a7e98baee1bdfcff994e0384e0c816e1a74f6c26cd4eb30307a06a183ca90cab"},
+    {"fixture":"hrrr-20261212-t15-f01-categorical.grib2","sha256":"221efa98fcc4bf1ece98f96fa437c0cf1b7f658a128743da1dc955add8f0458a"},
+    {"fixture":"hrrr-20261212-t15-f01-snod-tmp.grib2","sha256":"6c5b441b9a9d529de188941c8aeeffbbd248172aea2253cac73ce24cd95a745e"},
+    {"fixture":"hrrr-20261212-t15-f01-wind.grib2","sha256":"cb45c7e9a4f2b26c1f869284bb3c5033fd59776f4cda459afe728fb0ec6f8cad"}
+  ],
+  "fields": [
+    {"field":"temperature_2m","minimum":{"index":1288661,"value":246.2462158203125},"maximum":{"index":14361,"value":302.7462158203125},"samples":[[0,294.3087158203125],[1000,297.8087158203125],[952570,279.9337158203125],[1905140,273.6837158203125]]},
+    {"field":"wind_u_10m","minimum":{"index":867338,"value":-14.544846534729004},"maximum":{"index":529575,"value":21.642653465270996},"samples":[[0,-6.482346534729004],[1000,-2.169846534729004],[952570,3.455153465270996],[1905140,9.330153465270996]]},
+    {"field":"wind_v_10m","minimum":{"index":811543,"value":-15.060356140136719},"maximum":{"index":1569944,"value":15.314643859863281},"samples":[[0,-3.9978561401367188],[1000,9.814643859863281],[952570,-10.747856140136719],[1905140,-8.747856140136719]]},
+    {"field":"precipitation_1h","minimum":{"index":0,"value":0.0},"maximum":{"index":335696,"value":38.312},"samples":[[33333,0.001],[335696,38.312],[952570,0.0]]},
+    {"field":"categorical_rain","minimum":{"index":0,"value":0.0},"maximum":{"index":36932,"value":1.0},"samples":[[0,0.0],[36932,1.0],[952570,0.0]]},
+    {"field":"categorical_snow","minimum":{"index":0,"value":0.0},"maximum":{"index":880345,"value":1.0},"samples":[[0,0.0],[880345,1.0],[952570,0.0]]},
+    {"field":"categorical_ice_pellets","minimum":{"index":0,"value":0.0},"maximum":{"index":1583386,"value":1.0},"samples":[[0,0.0],[952570,0.0],[1583386,1.0]]},
+    {"field":"categorical_freezing_rain","minimum":{"index":0,"value":0.0},"maximum":{"index":843987,"value":1.0},"samples":[[0,0.0],[843987,1.0],[952570,0.0]]},
+    {"field":"snow_depth","minimum":{"index":0,"value":0.0},"maximum":{"index":1655365,"value":47.874},"samples":[[646393,0.004],[952570,0.0],[1655365,47.874]]}
+  ]
+}

@@ -1,0 +1,470 @@
+# Climb
+
+GPX analysis for alpine climbs and scrambles: moving vertical speed, heart-rate economy, pack load,
+cardiac drift, daylight, and season-long trends on repeated routes. Runs as a command-line report and
+as a web app, with a research workbench that works against your data in the app. The maintainer's own
+deployment runs at https://climb.pictorlabs.com (and https://climb-dev.pictorlabs.com for testing).
+
+| Path | What it is |
+| --- | --- |
+| `src/` | Command-line analyzer (`alpine_fitness_analyzer_v5.py`; v3 and v4 kept for comparison) and `run_report.py`, which builds the static report in `report/` |
+| `test-data/` | The test set: 39 real GPS tracks recorded by the maintainer (timestamps, elevation and heart rate), published with his consent. Pack weight comes from the filename, e.g. `Mt_Si_40_lbs_Pack.gpx` |
+| `app/backend/` | `climb_core` (analysis and report, numpy only), `climb_api` (API and processor Lambdas), `climb_auth` (Cognito sign-up trigger), `local_server.py` |
+| `app/frontend/` | React + TypeScript site (Vite); the climb page's map and terrain editor use Leaflet |
+| `app/infra/` | AWS CDK app (Python): `ClimbDataStack-<env>`, `ClimbAuthStack-<env>`, `ClimbApiStack-<env>`, `ClimbWebStack-<env>` |
+| `app/scripts/` | `release.sh` (deploy, publish, re-analysis, checks), `build_lambda.sh`, `deploy.sh`, `publish_web.sh`, `reanalysis_status.py`, and sysop tools `import_gpx.py`, `set_sign_in_keys.py` |
+| `app/rust/` | Rust 2024 migration workspace: versioned contracts, local weather decoding/inference, an offline CLI, fixture privacy checks, and synthetic/public fixtures |
+| `research/` | `climb-lab`, the research CLI (see [Research](#research)); published route figures in `research/references/`; local copies of your data go in `research/data/` (git-ignored) |
+
+## Setup
+
+Needs Python 3.12, Node 20.19+ or 22.12+, and AWS CLI v2 (for deploys).
+
+```sh
+uv venv --python 3.12 app/.venv            # or: python3.12 -m venv app/.venv
+uv pip install --python app/.venv/bin/python -r app/backend/requirements-dev.txt -r app/infra/requirements.txt
+(cd app/frontend && npm ci)
+(cd app/infra && npm ci)                   # pins the CDK CLI that matches aws-cdk-lib
+```
+
+### Rust migration workspace
+
+`app/rust/` uses Rust 2024 with the exact Rust 1.100.1 toolchain and MSRV. R0/R1 is additive, local-only, and not
+deployed or connected to API routes. Rust is the committed future target for the API/router, ClimbService,
+AWS and local storage, and weather processing. The Python analyzer, report, conditioning model, API runtime, and
+Python CDK remain authoritative until their respective parity gates and explicit integration approval.
+
+Run the complete Rust gate locally:
+
+```sh
+cd app/rust
+cargo fmt --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+cargo build --workspace --release
+cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
+cargo run -p climb-fixture-scan -- --root fixtures --report .tmp/fixture-scan.json
+```
+
+Gate and benchmark outputs go in `app/rust/.tmp/` (git-ignored, like `target/`).
+
+The offline `climb-weather-cli` has `plan`, `key`, `validate`, `normalize-snodas`, `normalize-awdb`,
+`inspect-hrrr`, `segment`, and `benchmark-snodas` subcommands. Run it from `app/rust`, for example:
+
+```sh
+cargo run -p climb-weather-cli -- plan --request fixtures/contracts/acquisition-request-v1.json --json .tmp/plan.json
+cargo run --release -p climb-weather-cli -- benchmark-snodas --iterations 10 --json .tmp/benchmark-results.json
+```
+
+These commands do not download weather data or access AWS. Rust migration tests are the narrow exception to the
+repository's ordinary ban on new tests. They may use generated synthetic fixtures or approved minimal public,
+non-personal fixtures only. Private GPX data, results, coordinates, route names, production payloads, identifiers,
+signed URLs, credentials, and secrets must never enter Rust fixtures or logs. This exception does not permit new
+ordinary Python or frontend tests.
+
+## Run locally
+
+```sh
+app/.venv/bin/python app/backend/local_server.py   # API on 127.0.0.1:8787, data in app/.localdata/
+cd app/frontend && npm run dev                      # open http://localhost:5173
+```
+
+Local mode has no real sign-in: the sign-in and sign-up pages sign you in as a local dev user, and the
+first visit asks for a profile as a real sign-up would. Uploads are analyzed right away. Like a deploy, starting
+the server re-analyzes climbs from another analyzer build. Delete `app/.localdata/` to start over.
+
+The static report: `app/.venv/bin/python src/run_report.py`, then open `report/index.html`. It analyzes
+`test-data/` unless `--data <dir>` names another directory of GPX files, and records paths relative to the
+repository. It also writes `report/master-analysis.txt` (see [Master analysis](#master-analysis)). The generated
+files are git-ignored.
+
+## Accounts, profiles and sharing
+
+Sign-up and sign-in are the site's own pages (`/signup`, `/signin`, `/forgot`), styled like the rest of the site.
+Creating an account asks for first and last name, email, password (at least 10 characters), birth month and year
+(for age; 13 or older), weight, and whether the profile is public. Then it asks for the code Cognito emails. The
+pages call Cognito straight from the browser (`app/frontend/src/cognito.ts`): `SignUp`, `ConfirmSignUp`, and
+`InitiateAuth` with `USER_PASSWORD_AUTH`, then refresh. Passwords go to Cognito over TLS and never reach Climb's API.
+The tokens are kept in localStorage. The Cognito Hosted UI is used only for social providers.
+
+Finishing sign-up creates the profile, which gets its address for good: `first-last-NNNN`, like
+`jay-painter-4821`. That's the first and last name in lowercase ASCII plus a random number, kept unique by a
+handle item in the table. Weight becomes the body-weight setting. Accounts without a profile, such as ones from
+before profiles, social sign-ups, or a code entered on a later visit, are sent to `/welcome` to finish it.
+
+Every page about a person lives under their address:
+
+| URL | What it is |
+| --- | --- |
+| `/u/<handle>` | Their climbs. Your own adds upload, editing and re-analysis |
+| `/u/<handle>/climbs/<id>` | One climb. Your own has the terrain editor, theirs a read-only map |
+| `/u/<handle>/report` | The season report: the 12 months up to the latest climb (older climbs stay in the climb list) |
+| `/people` | Every public profile on the site |
+| `/settings`, `/sysop` | Your settings (including the profile), and the sysop page |
+
+Profiles are private by default and can be made public at sign-up or in Settings. Public profiles can be read
+without signing in through `GET /api/public/*`, the only API route without a token (`api_stack.py`). Private and
+unknown profiles both answer 404. Public reads include only analyzed climbs. They never include file names, notes,
+weight, resting heart rate, settings or birth date (`service.strip_private`). Numbers worked out from weight and
+resting heart rate, such as load-adjusted VAM, net economy and the Camp Muir estimates, are shown. "Delete my data"
+removes the profile too, which frees its address.
+
+## Conditioning against reference levels
+
+The season report opens with one yardstick for every climb: an all-out climb from the Paradise parking lot to Camp
+Muir on Mount Rainier (4,660 ft) without a pack, in hours and minutes. The levels are shaded zones, and only the
+record is a line:
+
+| Zone | Muir time | Where it comes from |
+| --- | --- | --- |
+| Record | 1:15 | Simon Kearns, an RMI guide, on his May 2026 record run ([RMI](https://www.rmiguides.com/rmi-knowledge-hub/mount-rainier-fkt-broken-rmi-guide-simon-kearns-runs-summit-in-3-43)) |
+| RMI guide | 2:00 and faster | A placeholder: no guide service publishes a typical guide's time |
+| Strong amateur | between the guide and entry zones | |
+| Entry | from the fastest to the slowest entry standard (about 2:45–3:50 on the maintainer's own climbs) | The three standards below, each as an all-out Muir time without a pack, in trail runners. The zone's label lists each one with its time |
+| Beginner | slower than every entry standard | |
+
+The entry standards:
+
+| Standard | The benchmark | Where it comes from |
+| --- | --- | --- |
+| Guided climb | Paradise to Camp Muir in 5–6 h with 40+ lb at about 1,000 ft/h plus breaks, arriving with reserves. It converts to a range because the reserve is an estimate: all-out is taken as 20–40% faster than the guided pace (by [Riegel's exponent](https://pubmed.ncbi.nlm.nih.gov/7235349/), 1.1 would leave no reserve). Clients climb in [mountaineering boots](https://www.alpineascents.com/blog/single-boots-double-boots-rainier/), so they're converted to trail runners too | [Alpine Ascents](https://www.alpineascents.com/climbs/mount-rainier-climb-muir/training/) |
+| Mt Si Basic | Parking lot to the boulders in under 2 h, carrying 20% of body weight or 25 lb, whichever is more (50 lb at most) | The Mountaineers' [Seattle Basic conditioner](https://www.mountaineers.org/locations-lodges/seattle-branch/committees/seattle-climbing-committee/course-templates/alpine-climbing-courses/basic-alpine-climbing-course/activities/seattle-basic-alpine-climbing-conditioner-mount-si-2) and [2026 Basic handbook](https://www.mountaineers.org/locations-lodges/seattle-branch/committees/seattle-climbing-committee/course-templates/alpine-climbing-courses/basic-alpine-climbing-course/course-materials/2026-basic-alpine-climbing-handbook.pdf/@@download/file/2026%20Basic%20Alpine%20Climbing%20Handbook.pdf) |
+| Mt Si with 40 lb | The same climb with 40 lb in 2:30 or less | Given by Jay, and not on a Mountaineers page yet. The closest published one is Olympia's: 20% of body weight or 35 lb in 2.5 h |
+
+The Mount Si benchmark ends at the boulders, not on the Haystack above them, so a Mount Si climb that tops out
+above 4,000 ft isn't scored.
+
+Each climb with usable heart rate gets two numbers:
+- **Engine:** an HR-projected Muir time. The moving VAM is made pack-free, a pack pound counting as a body pound
+  ([Goldman & Iampietro](https://journals.physiology.org/doi/10.1152/jappl.1962.17.4.675)); put in trail runners
+  from the shoes/boots label; scaled by measured moving heart-rate reserve to the all-out HR, with the existing 5 bpm
+  pack-only allowance on 10+ lb pack days; and moved to Muir's altitude. Snow uses the marked share of ascent moving
+  time rather than a threshold. For snow share `s` and route factor `r`, the mixed factor is
+  `1 / (s + (1 - s) / r)`, so no snow gives `r`, all snow gives `1`, and mixed snow changes continuously.
+- **What you did:** the same without HR scaling. With usable HR, measured working HR alone decides whether this hard-day
+  diamond appears. Easy or Steady perceived effort cannot suppress an HR-hard day, and Hard or Max cannot replace valid
+  HR. Only missing or unusable HR permits Hard or Max as a perceived-effort fallback. Perceived effort remains optional
+  context and is shown separately from the HR-derived state.
+
+Snowshoe travel receives no coefficient, added weight, or HR allowance. Its existing HR-projected engine stays plotted
+as a raw estimate labeled “not normalized for snowshoes,” but it does not enter the current median or count. Technical
+base terrain remains separate, so a snow-covered scramble receives the continuous surface treatment and is also set
+apart as technical terrain.
+
+Benchmarks are scored as climbed, converting only the pack: Paradise to Camp Muir against Alpine Ascents'
+standard (a lighter pack is converted to 40 lb), Mount Si against both Mount Si benchmarks, and climbs of
+45 minutes or more with a 25+ lb pack against
+[RMI's hour test](https://www.rmiguides.com/rmi-knowledge-hub/how-to-train-for-mount-rainier) (1,000 ft/h with
+25 lb; 2,000 is "even better"). The hour test takes the climb's best hour: the most gain in any hour of it, stops
+included. Ascents under an hour use their whole time, and climbs analyzed before v5.2 their moving VAM.
+
+Repeated routes are matched on the trail they share: the same top, with the shorter climb's path on the other's
+trail. Climbs from different trailheads of one trail (Mailbox's upper and lower lots) make one route, and different
+trails to the same top don't. A route's climbs are compared on the elevations they all cover, and repeated
+descents the same way. The report says which stretch each panel compares.
+
+Every ascent remains on the chart. Version-1 labels derive approximate shares from ascent moving intervals in the
+stored profile. Base terrain (trail, road, off-trail, talus, scramble), snow cover, and travel mode (on foot or
+snowshoes) are independent layers, so their shares can overlap. A reviewed layer defines the unmarked remainder;
+an unreviewed remainder stays unknown. Filled-moving overlap is disclosed separately. Older labels use a
+low-confidence whole-recording fallback, and only truly unlabeled historical climbs use the altitude snow inference.
+
+Climbs with at least 25% technical base terrain are set apart. Route-factor calibration excludes explicit snow,
+technical terrain, snowshoes, and incomplete new-layer review from the bare-trail side while retaining legacy
+unlabeled history. The report discloses each layer's provenance, confidence, mixed factor, normalization status,
+filled overlap, and calibration source. Every climb remains plotted.
+
+The model is `app/backend/climb_core/conditioning.py`. The levels, standards, benchmark routes and sources are in
+`app/backend/climb_core/levels.json` (facts and links only): change the guide level there when there's a real
+number. The web report (`renderReport.ts`) and the static one (`report/index.html`) draw the same section.
+
+## Research
+
+Route, snow, and equipment labels are the research ground truth. On each climb's page, use independent timestamp
+layers for base terrain (scramble, talus, off-trail or road), snow cover, and snowshoe travel. Snow can cover any
+base terrain, and snowshoes sit over the climb-level shoes/boots. Each layer has its own Done marking state;
+unmarked time means trail, no snow, or on foot only after that layer is done. Whole-ascent and mark-to-top shortcuts
+cover common cases. Base and snow layers can be copied to the way down; travel mode cannot, because snowshoes may be
+removed. Exact new surface/mode ranges stay owner-only. Public climbs and reports receive aggregate shares,
+provenance, confidence, and filled overlap. Notes remain private.
+
+Legacy terrain snow remains readable. The editor migrates those same epoch ranges into the snow layer only on the
+first actual save, preserving the other terrain, effort, footwear, notes, and timestamps. Label saves derive shares
+from the stored profile at read time, so this feature does not change `analyzer.py` or require analyzer re-analysis.
+
+`research/climb-lab` works against your data in the app, signed in as you:
+
+```sh
+research/climb-lab login                      # browser sign-in (PKCE); tokens in ~/.config/climb-lab/dev.json (mode 600)
+research/climb-lab upload test-data/*.gpx     # pack weight from the file name; skips files already uploaded
+research/climb-lab status                     # analysis state, analyzer version, terrain labels per climb
+research/climb-lab pull                       # results, labels and original GPX -> research/data/dev/
+research/climb-lab terrain                    # movement-based technical-terrain detector scored against your labels
+research/climb-lab fitness                    # heart rate for the same climbing work on trail, over the season
+research/climb-lab crosscheck --legs          # your tracks vs. published route figures (or: crosscheck test-data/*.gpx)
+research/climb-lab windows --out w.csv        # the 10-minute window table behind terrain and fitness, for notebooks
+research/climb-lab reprocess                  # re-analyze climbs from an earlier analyzer build (deploys do it too)
+research/climb-lab logout                     # revoke the session
+```
+
+`--env` picks the app: `dev` (default), `prod`, or `local` (`local_server.py`, no sign-in). `dev` and `prod` default
+to the maintainer's sites; `CLIMB_LAB_SITE_DEV`, `CLIMB_LAB_SITE_PROD` or `CLIMB_LAB_SITE_LOCAL` (a site origin such
+as `https://climb-dev.example.com`) points one at your own deployment. The experiments
+re-run `climb_core` on the original GPX files, so analyzer changes can be tried locally before they ship. In
+Python, `climb_lab.dataset.load("dev")` gives you each climb's app result, labels and GPX path.
+
+`research/references/routes.json` holds published figures for the routes in `test-data/` (Chirico Trail, Colchuck
+Lake and Mt Pugh have no entry yet): round-trip distance,
+gain, high point, trailhead and landmarks, mostly from The Mountaineers (WTA where it adds something), with the
+source URLs and the date they were read. It keeps facts and links only; notes record where sources disagree.
+Its `climbs` section maps the test-data GPX file names to a route, or to separate up and down routes (Mailbox old trail up,
+new trail down). Files not listed there use a route's `names` pattern. `crosscheck` compares each track with its
+route: the app's distance and the plain GPS total, gain, high point and trailhead elevation. One-way recordings are
+compared with one way of the route. Climbs that stop short of the top, start or end away from the trailhead, or are
+missing elevation are flagged. `--legs` splits each track at the route's landmarks: by coordinate when a source
+gives one, otherwise by elevation. Add a route by copying an entry and filling in what its pages say.
+
+Sign-in uses a separate Cognito app client, `climb-lab-<env>`. It's a public client with no secret, and its only
+callback is `http://localhost:53917/callback`. It allows Hosted UI sign-in and refresh, not password or SRP
+sign-in. It exists where `researchClient` is true in `app/infra/environments.json` (only on the maintainer's dev site so far), and the API's JWT
+authorizer accepts its tokens. `publish_web.sh` adds its ID to `config.json` as `researchClientId`, which is
+how the CLI finds it.
+
+## Sysop
+
+System operators are the members of the Cognito group `sysop`. Membership is set in `app/infra/environments.json` as
+`"sysops": ["you@example.com"]` per environment (accounts that already exist) and applied by `deploy.sh`.
+After being added, sign out and back in so your token carries the group.
+
+Sysops get a **Sysop** page in the app with:
+
+- **Research:** the terrain labeling queue (links straight to each climb's editor), the `climb-lab` commands,
+  and the season report.
+- **System:** the analyzer version and build, climbs by status, and the processing dead-letter queue. Under
+  **Re-analysis**: how many climbs are on the current analyzer build, and where the outdated ones stand (queued,
+  failed, stalled or not started), updating while a re-analysis runs. Buttons re-analyze the outdated climbs, or
+  every climb, in all accounts (see [Releasing a change](#releasing-a-change)).
+- **Accounts:** email, profile address (linked when public), status and climb counts per account. Sysops see
+  counts, not other people's tracks.
+- **Admin tools:** AWS console links for this environment's stacks, user pool, table, buckets, functions, logs,
+  queue, CloudFront and SES, and the operator commands below.
+
+The API checks the token's `cognito:groups` claim on `/api/sysop/*` and answers 403 to everyone else. For
+those pages its function can also list user-pool accounts (`cognito-idp:ListUsers`, `ListUsersInGroup`),
+read the dead-letter queue's depth, and start the re-analysis function.
+
+Load GPX files into an account (e.g. a backlog) without signing in as that user:
+
+```sh
+app/.venv/bin/python app/scripts/import_gpx.py dev --profile <admin-profile> --email you@example.com test-data/*.gpx
+```
+
+The admin profile only looks the account up and mints 15-minute credentials limited to that account's items
+and `raw/` files (`sts:GetFederationToken` with a session policy). The uploads then follow the website's path:
+a climb item, then the file, then the processor. Files already in the account (same name) are skipped.
+
+## Master analysis
+
+One plain-text file that records how a season's analysis was done, for auditing the method and the data
+quality, by a person or an AI (`app/backend/climb_core/audit.py`). It's built by the same code as the report,
+from the same data, so it can't drift from what the report shows:
+
+1. **Methodology:** the analyzer's pipeline step by step, the report's grouping and the conditioning model.
+   Each step is described by the code's own docstrings, with the constants it uses.
+2. **Constants:** every tunable value, read from the code when the file is written, with the comments beside it
+   (including sources).
+3. **Reference data:** `levels.json` in full.
+4. **One record per climb:**
+   - inputs: points, sampling and heart-rate coverage;
+   - every cleaning decision: vehicle trim, filled pauses, masked elevation, stops;
+   - the analyzer's decision log, and the ascent's start, summit and descent points;
+   - each metric with the arithmetic behind it;
+   - drift, bands, 250-ft bins, the stop log and the sanity checks.
+5. **Routes and descents:** every pair of climbs in a route, and of descents in a descent route, with the
+   same-trail measures, and the near misses. Each route's shared section, with every climb's numbers on it.
+6. **Conditioning trace:**
+   - why each climb has an HR-projected engine number or not, and the all-out heart-rate candidates;
+   - every route-factor ratio, the Muir surface/mode uncertainty, and why other climbs were skipped;
+   - base/snow/snowshoe shares, provenance, confidence, filled overlap, mixed surface factor, and normalization status;
+   - each climb's pack, boots, altitude and HR factors, with HR-derived hard state separate from optional perceived effort;
+   - explicit proof that snowshoe points stay raw and outside the current median;
+   - the set-apart line, recent window, each standard converted step by step, and benchmark matching.
+7. **Consistency checks:** the arithmetic redone from the printed inputs, and the grouping redone pair by pair.
+   993 checks on the 39 test-data tracks (the 30 in the season window), all passing.
+8. **Assumptions and limitations,** then the source code of the analysis as an appendix.
+
+Get it from your Report page ("Download the master analysis", owner only). It includes your weight, resting
+heart rate and file names, so it's never on public profiles. The static report writes
+`report/master-analysis.txt`. Climbs analyzed before v5.1 have no decision log; re-analyze them to add it.
+
+## Monitoring
+
+- **Error reports from the browser** (`errorReport.ts`). The browser reports four kinds of problem to
+  `POST /api/public/client-errors`:
+  - errors nothing caught, and unhandled promise rejections;
+  - pages that fail to render (they show a short message instead of a blank page);
+  - API calls that fail with a 5xx or get no answer.
+
+  The API writes each one as a `client-error` line in its log, and nothing is stored. Names, IDs, emails, tokens
+  and query strings come out in the browser and again on the server (`service.client_error`). The route takes no
+  token, since errors happen before sign-in too, so it has its own throttle (1 a second, bursts of 5).
+- **API access log.** One JSON line per request: path, status, timings, and why the authorizer or the function
+  turned it away. No IP addresses, user agents or user IDs. It's kept 30 days, like the function logs.
+- **Email alarms.** Each fires on one event and clears itself:
+  - the API answering with a 5xx;
+  - the processor crashing or timing out;
+  - the analyzer failing on a track, including a re-analysis that fails (that climb keeps its earlier results);
+  - anything in the processing dead-letter queue: an upload, a re-analysis batch or the re-analysis itself that
+    failed three times;
+  - browser error reports (counted over 15 minutes);
+  - the sign-up cap check failing. Turning a sign-up away at the cap doesn't count.
+
+  They email the `alarmEmails` of the environment in `app/infra/environments.json`. Each address confirms once, from the
+  email AWS sends. The Sysop page links to the alarms and both logs.
+
+## Deploy
+
+Deployment settings live in `app/infra/environments.json`, which is git-ignored because it holds a real AWS
+account, DNS zone, certificate and email addresses. Copy `app/infra/environments.example.json` to start; set
+`CLIMB_ENVIRONMENTS_FILE` to read the settings from another path (for example a file a CI pipeline writes). The
+CDK app (`climb_infra/config.py`) and every script read the same file, and stop with a pointer to the example
+when it's missing. `app/infra/cdk.json` holds only the CDK app command and feature flags.
+
+Each environment (`dev` and `prod` in the example) has its own user pool, table and GPX bucket; nothing is shared,
+so an account or climb on one doesn't exist on the other. With `"retainData": false` an environment deletes its
+data when its stacks are deleted. With `true` it keeps the user pool, table and GPX bucket, and turns on
+point-in-time recovery. The maintainer's deployment uses this for https://climb-dev.pictorlabs.com (dev) and
+https://climb.pictorlabs.com (prod).
+
+`maxUsers` caps the accounts (20 in the example). A Cognito pre sign-up trigger
+(`app/backend/climb_auth/pre_sign_up.py`) turns new sign-ups away once the user pool holds that many. Every
+account counts, confirmed or not, so a sign-up that was never confirmed keeps its place until you delete it in the
+Cognito console. Accounts an operator creates in the console still go through. The Sysop page shows the count
+against the cap. Leave `maxUsers` out for no cap.
+
+1. Use a least-privilege deployer profile for your account (`<account-id>`), not an admin user. The scripts
+   require `--profile`, and they ignore any credentials already in the shell. The `climb-deployer`
+   role comes from `app/infra/deployer-role.yaml`, deployed once as `ClimbDeployerStack` with an admin
+   profile. Use it through a profile with `role_arn = arn:aws:iam::<account-id>:role/climb-deployer`
+   and `source_profile = <admin-profile>`.
+2. Bootstrap CDK in the account and region once, with an admin profile:
+   `cd app/infra && npx cdk bootstrap aws://<account-id>/us-east-1 --profile <admin-profile>`.
+   By default the bootstrap's CloudFormation execution role gets AdministratorAccess. To narrow it,
+   pass `--cloudformation-execution-policies <policy-arn>`.
+3. Deploy the stacks: `app/scripts/deploy.sh dev --profile <deployer>`. CDK stops for approval
+   before any IAM or security change. To apply a permissions boundary to every role the app creates,
+   add `-c permissionsBoundaryArn=<policy-arn>`.
+4. Publish the site: `app/scripts/publish_web.sh dev --profile <deployer>`. It builds the frontend,
+   writes `config.json` from the stack outputs, uploads it, and invalidates CloudFront.
+
+Steps 3 and 4 together, plus the re-analysis and checks: `app/scripts/release.sh dev --profile <deployer>`
+(see [Releasing a change](#releasing-a-change)).
+
+Email sign-up works without any provider setup. Verification and password-reset codes go out through
+Amazon SES from `sesFromEmail` (the maintainer's sites use `Climb <noreply@pictorlabs.com>`); leave it empty to use
+Cognito's built-in sender, which is limited to about 50 emails a day. SES sending needs account-level setup:
+a verified SES domain identity for the zone with Easy DKIM (three `*._domainkey.<zone>` CNAMEs), ideally a DMARC
+record (`_dmarc.<zone>`), and SES production access. The maintainer's account has these for `pictorlabs.com`.
+
+### Deploying your own copy
+
+To run Climb in your own AWS account you need:
+
+- an AWS account and region (the stacks and certificate are set up for us-east-1), with CDK bootstrapped
+  (step 2 above) using the default qualifier, which `reanalysis_status.py` assumes;
+- a Route 53 hosted zone you own (`zoneName`, `hostedZoneId`) and an ACM certificate in us-east-1 covering
+  `*.<zone>` (`certificateArn`). Each site's `domain` must be a single label under the zone, such as
+  `climb-dev.<zone>`, so the wildcard covers it;
+- a globally unique Cognito domain prefix per environment (`cognitoDomainPrefix`);
+- optionally an SES verified domain identity for the zone with production access, or `sesFromEmail` left empty;
+- the `climb-deployer` role from `deployer-role.yaml`, deployed with your own principal ARN;
+- your own `alarmEmails`, and `sysops` empty on the first deploy: an email without an account in the pool fails
+  the Auth stack deploy, so sign up first, then add it and deploy again.
+
+Then copy `environments.example.json` to `environments.json`, replace every placeholder (account
+`111111111111`, `example.com`, the certificate ARN, `you@example.com`), check it with
+`cd app/infra && npx cdk synth -c environment=dev --quiet -o /private/tmp/climb-synth`, and follow the steps
+above. Local development (`local_server.py` and `npm run dev`) needs none of this.
+
+## Releasing a change
+
+`app/scripts/release.sh <env> --profile climb-deployer` releases the current code for every account on an
+environment:
+
+1. `deploy.sh` builds the Lambda bundle and deploys.
+2. `publish_web.sh` builds and publishes the site.
+3. `reanalysis_status.py --wait` follows the re-analysis (below) until no climb is queued.
+4. Smoke checks: the site, its config and the API answer as they should.
+
+Without `--yes`, the deploy and the publish each ask first, and CDK asks before IAM or security changes.
+
+Each climb records the analyzer build its results come from: the version plus a hash of `analyzer.py`
+(`climb_core/fingerprint.py`). Any change to the analyzer makes every climb outdated, whether or not the version
+was bumped. A deploy that changes the hash starts the re-analysis function once (`ReanalyzeOnDeploy` in
+`api_stack.py`). It marks each outdated climb in every account as queued and hands them to the processor, five
+per job. Climbs stay ready, with their results on show, until the new results replace them, so reports keep every
+climb throughout. A climb the new analyzer can't handle keeps its earlier results: its page says why, and the
+analysis-failures alarm emails. Report and conditioning changes need no re-analysis, since they're worked out when
+a report is read.
+
+The Sysop page shows the progress, and can re-analyze the outdated climbs or every climb.
+`app/.venv/bin/python app/scripts/reanalysis_status.py <env> --profile climb-deployer` prints the same counts. It
+reads three status fields per climb through the CDK lookup role (read-only). Exit status 1 means some climbs
+aren't on the new build; 2 means `--wait` timed out. A climber's own "Re-analyze" on one climb, and a time-zone
+change, show those climbs as processing until they're done.
+
+## Social sign-in
+
+Each provider is optional. Register an app with the provider. The redirect URI is the Cognito domain
+for the environment:
+
+```
+https://<prefix>.auth.us-east-1.amazoncognito.com/oauth2/idpresponse
+```
+
+The prefix is the environment's `cognitoDomainPrefix` (on the maintainer's sites, `climb-pictorlabs-dev` for dev
+and `climb-pictorlabs` for prod).
+
+| Provider | Where | Secret keys |
+| --- | --- | --- |
+| Google | Google Cloud console: OAuth client of type "Web application". Add the redirect URI. Add the Cognito domain as a JavaScript origin. Add `amazoncognito.com` and your zone (e.g. `pictorlabs.com`) as authorized domains. | `google_client_id`, `google_client_secret` |
+| Facebook | Meta for Developers: app with Facebook Login. Add the redirect URI as a valid OAuth redirect. Set the privacy policy URL to `https://<site>/privacy` and the data deletion instructions URL to `https://<site>/privacy#deletion`. | `facebook_app_id`, `facebook_app_secret` |
+| Apple | Apple Developer: a Services ID with Sign in with Apple. Use the Cognito domain as the domain and the redirect URI as the return URL. Create a Sign in with Apple key (.p8). | `apple_services_id`, `apple_team_id`, `apple_key_id`, `apple_private_key` (the .p8 contents) |
+| Amazon | Login with Amazon: a security profile. Set the allowed origin to the Cognito domain and the allowed return URL to the redirect URI. | `amazon_client_id`, `amazon_client_secret` |
+
+One app per provider can serve both environments: add both redirect URIs and both Cognito domains.
+
+Store the keys in the Secrets Manager secret `climb/<env>/identity-providers` (us-east-1) with:
+
+```sh
+app/.venv/bin/python app/scripts/set_sign_in_keys.py dev --profile <admin-profile> google facebook
+```
+
+It prompts for each value (secrets hidden) and keeps keys already stored for other providers.
+CloudFormation reads the secret during the deploy, so the keys never appear in templates.
+
+Then list the providers for the environment in `app/infra/environments.json`, for example
+`"identityProviders": ["Google", "Facebook"]`. Valid names are `Google`, `Facebook`, `SignInWithApple`
+and `LoginWithAmazon`. Re-run `deploy.sh`, then `publish_web.sh`. The site reads its sign-in buttons
+from the stack outputs. These buttons go through the Cognito Hosted UI (authorization code + PKCE) and come
+back to `/auth/callback`. A first social sign-in then asks for the rest of the profile on `/welcome`.
+
+## Before going public
+
+- The privacy page (`app/frontend/src/pages/Privacy.tsx`) is a draft. Its contact address,
+  privacy@pictorlabs.com, is a placeholder.
+- API requests are throttled at the stage level (50 requests/s, burst 100). Each account can hold up to
+  2,000 climbs, and sign-up closes at `maxUsers` accounts. There are no per-user request quotas yet.
+- Map tiles come from USGS The National Map (public domain) and OpenTopoMap (free for light use, with
+  attribution). Heavier traffic would need a tile provider with an account and terms.
+- Public profiles show each track's full map, including where it starts and ends. Hiding the ends of tracks
+  near home ("privacy zones") isn't built yet.
+- Sign-in has no bot protection beyond Cognito's own throttling and the account cap. Cognito threat protection
+  (Plus plan) or a CAPTCHA on sign-up would add some.
+- Turning on `researchClient` for prod adds a second sign-in client to the prod user pool. Decide that
+  explicitly.
+
+## License
+
+Copyright 2026 Pictor Labs. Licensed under the Apache License, Version 2.0: see [LICENSE](LICENSE) and
+[NOTICE](NOTICE).

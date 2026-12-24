@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "provider": "noaa",
+  "product": "hrrr",
+  "source_version": "hrrr-v1",
+  "date": "2026-01-02",
+  "hour": 3,
+  "variable": "temperature2m",
+  "fixed_region": "conus",
+  "chunk": null
+}

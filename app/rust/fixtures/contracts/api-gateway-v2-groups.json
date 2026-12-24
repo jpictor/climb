@@ -1,0 +1,8 @@
+{
+  "missing": null,
+  "malformed": {"unexpected": true},
+  "number": 42,
+  "string": "[\"sysop\"]",
+  "list": ["sysop"],
+  "mixed_list": ["sysop", 42, true, null]
+}

@@ -1,0 +1,197 @@
+{
+  "about": "Reference levels for the season report's conditioning chart, the published standards behind them, and the benchmark routes they're measured on. Facts and links only; read the sources for the full guidance. The unit is an all-out climb from the Paradise parking lot to Camp Muir on Mount Rainier without a pack, in trail runners, in minutes. Levels measured on that climb are used as they are. The entry zone is worked out from its standards in conditioning.py. A benchmark matches a climb that starts within about 1,600 ft of its start and tops out within about 1,000 ft of its top, between min_ele_ft and max_ele_ft. Distances in miles and feet.",
+  "retrieved": "2026-10-10",
+  "unit": {
+    "name": "Paradise to Camp Muir",
+    "start": {"name": "Paradise", "ele_ft": 5420},
+    "top": {"name": "Camp Muir", "ele_ft": 10080},
+    "gain_ft": 4660,
+    "source": "mountaineers-dc"
+  },
+  "levels": [
+    {
+      "id": "record",
+      "name": "Record",
+      "kind": "measured",
+      "minutes": 75,
+      "short": "Simon Kearns (RMI guide), May 2026",
+      "detail": "Simon Kearns, an RMI guide, reached Camp Muir in 1:15 on his record round trip of Mount Rainier, 9 May 2026.",
+      "sources": ["rmi-record"]
+    },
+    {
+      "id": "guide",
+      "name": "RMI guide",
+      "kind": "placeholder",
+      "minutes": 120,
+      "short": "placeholder: no published time",
+      "detail": "No guide service publishes a typical guide's time. This is a placeholder until one is known.",
+      "sources": []
+    },
+    {
+      "id": "entry",
+      "name": "Entry",
+      "kind": "converted",
+      "short": "the guided-climb and Mt Si Basic standards",
+      "detail": "From the fastest to the slowest of the entry-level standards, each as an all-out, pack-free Muir time: Alpine Ascents' guided climb on Muir, and the two Mount Si benchmarks.",
+      "standards": ["aai-muir", "mountaineers-si", "mountaineers-si-40"],
+      "sources": ["aai-muir", "mountaineers-si", "jay"]
+    },
+    {
+      "id": "beginner",
+      "name": "Beginner",
+      "kind": "below",
+      "short": "slower than the entry standards",
+      "detail": "Slower than every entry standard. Climbing parties take 6–8 h from the trailhead to Camp Muir with overnight packs.",
+      "sources": ["mountaineers-dc"]
+    }
+  ],
+  "standards": {
+    "aai-muir": {
+      "name": "Guided climb",
+      "tag": "Guided climb",
+      "text": "Paradise to Camp Muir in 5–6 h with a 40+ lb pack, about 1,000 ft/h plus breaks, arriving with reserves",
+      "benchmark": "camp-muir",
+      "pack_lb": 40,
+      "pace_ft_h": 1000,
+      "max_minutes": 360,
+      "footwear": "mountaineering-boots",
+      "source": "aai-muir"
+    },
+    "mountaineers-si": {
+      "name": "Basic alpine climber",
+      "tag": "Mt Si Basic, under 2:00",
+      "short": "Mt Si under 2:00, 20% of body weight",
+      "text": "Mount Si, parking lot to the boulders, in under 2 h carrying 20% of body weight or 25 lb, whichever is more (50 lb at most)",
+      "benchmark": "mount-si",
+      "max_minutes": 120,
+      "under": true,
+      "pack_share": 0.2,
+      "pack_min_lb": 25,
+      "pack_max_lb": 50,
+      "source": "mountaineers-si"
+    },
+    "mountaineers-si-40": {
+      "name": "Basic, 40 lb",
+      "tag": "Mt Si with 40 lb, 2:30",
+      "short": "Mt Si by 2:30, 40 lb",
+      "text": "The same climb, parking lot to the boulders, with 40 lb in 2:30 or less",
+      "benchmark": "mount-si",
+      "max_minutes": 150,
+      "under": false,
+      "pack_lb": 40,
+      "source": "jay"
+    },
+    "rmi-hour": {
+      "name": "Hour test",
+      "text": "1,000 ft of gain in an hour with a 25 lb pack, feeling you could go a bit faster. 2,000 ft/h is even better",
+      "pack_lb": 25,
+      "pace_ft_h": 1000,
+      "better_ft_h": 2000,
+      "source": "rmi-training"
+    }
+  },
+  "benchmarks": {
+    "camp-muir": {
+      "name": "Paradise to Camp Muir",
+      "start": {"name": "Paradise upper parking lot", "lat": 46.7863, "lon": -121.7364},
+      "top": {"name": "Camp Muir", "lat": 46.8354, "lon": -121.7325, "min_ele_ft": 9800, "max_ele_ft": 10400},
+      "standards": ["aai-muir"]
+    },
+    "mount-si": {
+      "name": "Mount Si",
+      "start": {"name": "Mount Si trailhead parking lot", "lat": 47.4877, "lon": -121.7232},
+      "top": {"name": "the boulders at the end of the main trail", "lat": 47.5047, "lon": -121.7396,
+              "min_ele_ft": 3600, "max_ele_ft": 4000},
+      "gain_ft": 3150,
+      "mean_ele_ft": 2280,
+      "standards": ["mountaineers-si", "mountaineers-si-40"],
+      "note": "The benchmark ends at the boulders, not on the Haystack above them, so climbs that top out above 4,000 ft don't count. Gain from The Mountaineers' route page (660 ft trailhead to 3,900 ft); their 2026 Basic handbook says 3,400 ft, but this app measures about 3,100 ft on the climb, so the route page's figure is used to convert the standards. mean_ele_ft is the midpoint."
+    }
+  },
+  "sources": {
+    "rmi-record": {
+      "publisher": "RMI Expeditions",
+      "title": "Mount Rainier FKT Broken: RMI Guide Simon Kearns Runs Summit in 3:43",
+      "url": "https://www.rmiguides.com/rmi-knowledge-hub/mount-rainier-fkt-broken-rmi-guide-simon-kearns-runs-summit-in-3-43",
+      "note": "1:15 to Camp Muir, 2:34 to the summit, 3:43:52 round trip from the Paradise parking lot. He also holds the Mailbox Peak old-trail record, up and down in 1:15."
+    },
+    "aai-muir": {
+      "publisher": "Alpine Ascents International",
+      "title": "Mount Rainier, Muir route: training",
+      "url": "https://www.alpineascents.com/climbs/mount-rainier-climb-muir/training/",
+      "note": "Benchmark ascent rates for summit team members: Paradise to Camp Muir in 5–6 h, 4,500+ ft in about 4.5 mi, 40+ lb pack, based on 1,000 vertical ft per hour including rest breaks."
+    },
+    "rmi-training": {
+      "publisher": "RMI Expeditions",
+      "title": "How to Train for Mount Rainier",
+      "url": "https://www.rmiguides.com/rmi-knowledge-hub/how-to-train-for-mount-rainier",
+      "note": "The benchmark RMI guides point to: 1,000 vertical ft in an hour with a 25 lb pack; 2,000 ft/h is better. Guided teams move about 1,000 ft/h with a 10–15 minute rest each hour."
+    },
+    "mountaineers-si": {
+      "publisher": "The Mountaineers",
+      "title": "Seattle Basic Alpine Climbing conditioner, Mount Si",
+      "url": "https://www.mountaineers.org/locations-lodges/seattle-branch/committees/seattle-climbing-committee/course-templates/alpine-climbing-courses/basic-alpine-climbing-course/activities/seattle-basic-alpine-climbing-conditioner-mount-si-2",
+      "note": "The check: 25 lb or 20% of body weight, whichever is higher and no more than 50 lb, to the Mt Si boulders in under two hours. The 2026 Basic Alpine Climbing handbook gives the same benchmark (4 mi, 3,400 ft to the boulders) and expects 40 lb packs on overnight climbs."
+    },
+    "mountaineers-handbook": {
+      "publisher": "The Mountaineers",
+      "title": "2026 Basic Alpine Climbing handbook (PDF)",
+      "url": "https://www.mountaineers.org/locations-lodges/seattle-branch/committees/seattle-climbing-committee/course-templates/alpine-climbing-courses/basic-alpine-climbing-course/course-materials/2026-basic-alpine-climbing-handbook.pdf/@@download/file/2026%20Basic%20Alpine%20Climbing%20Handbook.pdf",
+      "note": "Physical conditioning: a full day pack (20% of body weight, 25 to 50 lb) up the Mt Si trail to the boulders in under 2 h."
+    },
+    "jay": {
+      "publisher": "Jay Painter",
+      "title": "Mount Si with 40 lb in 2:30, a Mountaineers benchmark as given to Climb",
+      "url": null,
+      "note": "Not found on a Mountaineers page as of the retrieval date. The closest published one: Olympia branch conditioners, 20% of body weight or 35 lb to the summit in 2.5 h."
+    },
+    "mountaineers-dc": {
+      "publisher": "The Mountaineers",
+      "title": "Mount Rainier/Disappointment Cleaver",
+      "url": "https://www.mountaineers.org/activities/routes-places/paradise-area-review/mount-rainier-disappointment-cleaver",
+      "note": "Paradise 5,420 ft, Camp Muir 10,080 ft. Times: 6–8 h trailhead to camp."
+    },
+    "aai-boots": {
+      "publisher": "Alpine Ascents International",
+      "title": "Boots for Mount Rainier: Singles or Doubles?",
+      "url": "https://www.alpineascents.com/blog/single-boots-double-boots-rainier/",
+      "note": "Alpine Ascents rents double plastic and single leather mountaineering boots for Rainier, so the guided-climb standard is taken as climbed in mountaineering boots."
+    },
+    "altitude": {
+      "publisher": "European Journal of Applied Physiology",
+      "title": "Wehrlin and Hallén (2006), Linear decrease in VO2max and performance with increasing altitude in endurance athletes",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/16311764/",
+      "note": "VO2max fell 6.3% per 1,000 m from 300 to 2,800 m."
+    },
+    "pack": {
+      "publisher": "Journal of Applied Physiology",
+      "title": "Goldman and Iampietro (1962), Energy cost of load carriage",
+      "url": "https://journals.physiology.org/doi/10.1152/jappl.1962.17.4.675",
+      "note": "Walking up grades, a kilogram cost about the same whether it was body or load: a pack pound counts as one body pound."
+    },
+    "pack-hr": {
+      "publisher": "European Journal of Applied Physiology",
+      "title": "Holewijn (1990), Physiological strain due to load carrying",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/2282907/",
+      "note": "Standing with a backpack raised heart rate about 9 bpm with no change in oxygen uptake, whatever its mass. Behind the pack-day heart-rate allowance."
+    },
+    "ankle-load": {
+      "publisher": "Journal of Sports Medicine and Physical Fitness",
+      "title": "Tosi, Leonardi and Schena (2009), The energy cost of ski mountaineering: effects of speed and ankle loading",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/19188892/",
+      "note": "Uphill on snow, weight added at the ankle raised energy cost 1.7 times as much as its share of total weight."
+    },
+    "boots": {
+      "publisher": "Ergonomics",
+      "title": "Jones, Toner, Daniels and Knapik (1984), The energy cost and heart-rate response of trained and untrained subjects walking and running in shoes and boots",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/6489316/",
+      "note": "Weight explained 48–70% of the extra energy cost of boots over shoes. With the ankle-load figure, a pound of boot over trail runners counts as about 3 body pounds."
+    },
+    "riegel": {
+      "publisher": "American Scientist",
+      "title": "Riegel (1981), Athletic records and human endurance",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/7235349/",
+      "note": "Time grows with distance to the power 1.06, so a 5 h all-out pace is about 4% slower than a 2.5 h one. Behind the guided climb's 20–40% reserve."
+    }
+  }
+}

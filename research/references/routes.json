@@ -1,0 +1,271 @@
+{
+  "about": "Published figures for the routes in test-data/, for `research/climb-lab crosscheck`. Facts and links only; read the sources for route descriptions and conditions. Miles and feet. A route's distance_mi (round trip), gain_ft and high_point_ft are what crosscheck compares against; basis says where they come from when it isn't simply the first source. summit_mi is the one-way distance to the top when a source gives it, otherwise half the round trip is used. src names the source (or sources) behind a trailhead or landmark; a landmark's mi is that source's distance from the trailhead. Figures for a different trip than the route (another variant, part of the route) stay in the source's note. climbs maps GPX file names (without .gpx) to a route, or to separate up and down routes; short names a route in those mixed trips. A file that isn't listed uses the route whose names pattern (a case-insensitive regex, spaces read as underscores) matches it, when exactly one does.",
+  "retrieved": "2026-10-05",
+  "routes": {
+    "bedal-merry-brook": {
+      "name": "Bedal Peak via Merry Brook",
+      "names": "Bedal",
+      "distance_mi": 7.5,
+      "gain_ft": 4500,
+      "high_point_ft": 6554,
+      "summit_mi": 3.75,
+      "basis": "route page; summit_mi from the activity page's pacing table",
+      "trailhead": {"name": "Lower Bedal Rd, 4th switchback", "ele_ft": 2150, "lat": 48.0851, "lon": -121.38176, "src": "activity"},
+      "landmarks": [
+        {"name": "Boulder field 2", "ele_ft": 3700, "mi": 1.75, "src": "activity"},
+        {"name": "Key Ramp", "ele_ft": 5000, "mi": 2.75, "lat": 48.0767556, "lon": -121.361725, "src": ["activity", "tr-2020"]}
+      ],
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/alpine-scramble-bedal-peak", "distance_mi": 7.5, "gain_ft": 4500, "high_point_ft": 6554},
+        {"id": "activity", "publisher": "The Mountaineers", "kind": "activity", "url": "https://www.mountaineers.org/activities/activities/alpine-scramble-bedal-peak-via-merry-brook-6", "distance_mi": 7.5, "gain_ft": 4500, "high_point_ft": 6551, "note": "Trailhead coordinate, and a pacing table with elevation and cumulative miles: trailhead 2,150 ft, Boulder field 2 3,700 ft at 1.75 mi, Key Ramp 5,000 ft at 2.75 mi, summit 6,542 ft at 3.75 mi, mirrored on the way down to 7.5 mi. The leader's text rounds the trip to 8 mi."},
+        {"id": "tr-2020", "publisher": "The Mountaineers", "kind": "trip report", "url": "https://www.mountaineers.org/activities/trip-reports/bedal-peak-2", "note": "Key Ramp coordinate, given as 48°4'36.32\"N 121°21'42.21\"W."},
+        {"id": "tr-2025", "publisher": "The Mountaineers", "kind": "trip report", "url": "https://www.mountaineers.org/activities/trip-reports/alpine-scramble-bedal-peak-via-merry-brook-2", "note": "First boulder field at about 3,640 ft."},
+        {"id": "wta", "publisher": "WTA", "kind": "hike page", "url": "https://www.wta.org/go-hiking/hikes/bedal-peak", "distance_mi": 7.3, "gain_ft": 4500}
+      ],
+      "notes": [
+        "The route page lists the Merry Brook trailhead at 2,800 ft. The activity page's pacing table starts at 2,150 ft, which fits the 4,500 ft gain, so 2,150 is used."
+      ]
+    },
+    "camp-muir": {
+      "name": "Camp Muir from Paradise",
+      "names": "Muir",
+      "distance_mi": 10.0,
+      "gain_ft": 4600,
+      "high_point_ft": 10080,
+      "summit_mi": 5.2,
+      "basis": "distance and gain from the Camp Muir page; Camp Muir's elevation and its distance from Paradise from the Disappointment Cleaver page",
+      "trailhead": {"name": "Paradise", "ele_ft": 5420, "src": "dc"},
+      "landmarks": [
+        {"name": "Panorama Point", "ele_ft": 6800, "mi": 2.5, "src": "dc"},
+        {"name": "Pebble Creek", "ele_ft": 7200, "src": "dc"},
+        {"name": "Promontory toward Anvil Rock", "ele_ft": 8640, "src": "route"}
+      ],
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "title": "Camp Muir & Anvil Rock", "url": "https://www.mountaineers.org/activities/routes-places/paradise-area-review/camp-muir-anvil-rock", "distance_mi": 10.0, "gain_ft": 4600, "high_point_ft": 10000, "note": "A rocky promontory at 8,640 ft starts the ridge to 9,584 ft Anvil Rock, about half a mile north-northeast."},
+        {"id": "dc", "publisher": "The Mountaineers", "kind": "route page", "title": "Mount Rainier/Disappointment Cleaver", "url": "https://www.mountaineers.org/activities/routes-places/paradise-area-review/mount-rainier-disappointment-cleaver", "note": "Paradise 5,420 ft; Panorama Point 6,800 ft at 2.5 mi; Pebble Creek 7,200 ft; Camp Muir 10,080 ft at 5.2 mi."}
+      ],
+      "notes": [
+        "The Camp Muir page rounds its high point to 10,000 ft. The DC page puts Camp Muir at 10,080 ft and 5.2 mi from Paradise, which makes 10.4 mi round trip against the Camp Muir page's 10.0."
+      ]
+    },
+    "gothic-peak": {
+      "name": "Gothic Peak from Barlow Pass",
+      "names": "Gothic",
+      "distance_mi": 11.0,
+      "gain_ft": 3900,
+      "high_point_ft": 6213,
+      "trailhead": {"name": "Barlow Pass", "ele_ft": 2360, "src": "route"},
+      "landmarks": [
+        {"name": "Foggy Lake", "ele_ft": 5200, "src": "route"}
+      ],
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "title": "Del Campo & Gothic Peaks", "url": "https://www.mountaineers.org/activities/routes-places/monte-cristo-barlow-pass-area/del-campo-gothic-peaks", "distance_mi": 11.0, "gain_ft": 3900, "high_point_ft": 6213, "note": "Gothic Peak figures from the page text; the page's listing (14 mi, 5,500 ft, 6,610 ft) is for both peaks. About a mile of road walk from Barlow Pass before the trail to Gothic Basin."}
+      ]
+    },
+    "granite-mountain": {
+      "name": "Granite Mountain",
+      "names": "Granite",
+      "distance_mi": 8.0,
+      "gain_ft": 3800,
+      "high_point_ft": 5629,
+      "trailhead": {"name": "Granite Mountain trailhead", "ele_ft": 1900, "src": "route"},
+      "landmarks": [
+        {"name": "Granite Mountain Trail fork", "ele_ft": 2600, "mi": 1.3, "src": "route"}
+      ],
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/granite-mountain-trail", "distance_mi": 8.0, "gain_ft": 3800, "high_point_ft": 5629}
+      ]
+    },
+    "mailbox-new-trail": {
+      "name": "Mailbox Peak (new trail)",
+      "short": "new trail",
+      "names": "Mailbox.*New_Trail(?!.*Down)",
+      "distance_mi": 11.2,
+      "gain_ft": 4100,
+      "high_point_ft": 4841,
+      "trailhead": {"name": "Mailbox Peak trailhead", "ele_ft": 900, "src": "route"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mailbox-peak", "distance_mi": 11.2, "gain_ft": 4100, "high_point_ft": 4841}
+      ]
+    },
+    "mailbox-old-trail": {
+      "name": "Mailbox Peak (old trail)",
+      "short": "old trail",
+      "names": "Mailbox(?!.*New)",
+      "distance_mi": 6.0,
+      "gain_ft": 4100,
+      "high_point_ft": 4841,
+      "trailhead": {"name": "Mailbox Peak trailhead", "ele_ft": 900, "src": "route"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mailbox-peak", "distance_mi": 6.0, "gain_ft": 4100, "high_point_ft": 4841, "note": "Old trail (bootpath) figures; the same page gives the new trail."},
+        {"id": "wta", "publisher": "WTA", "kind": "hike page", "url": "https://www.wta.org/go-hiking/hikes/mailbox-peak-old-trail", "note": "About 4,000 ft of climbing in under 3 mi one way."}
+      ]
+    },
+    "mount-angeles": {
+      "name": "Mount Angeles from Hurricane Ridge",
+      "names": "Angeles",
+      "distance_mi": 6.0,
+      "gain_ft": 1924,
+      "high_point_ft": 6454,
+      "basis": "the activity listing; the route page gives the same distance and gain",
+      "trailhead": {"name": "Hurricane Ridge, east end of the parking lot", "src": "activity-26"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mt-angeles", "distance_mi": 6.0, "gain_ft": 1924, "note": "The page body didn't load when fetched; figures from its search listing."},
+        {"id": "activity", "publisher": "The Mountaineers", "kind": "activity", "url": "https://www.mountaineers.org/activities/activities/alpine-scramble-mount-angeles-28", "distance_mi": 6.0, "gain_ft": 1924, "high_point_ft": 6454, "note": "Figures from its search listing."},
+        {"id": "activity-26", "publisher": "The Mountaineers", "kind": "activity", "url": "https://www.mountaineers.org/activities/activities/alpine-scramble-mount-angeles-26", "note": "Trailhead at the top of Hurricane Ridge, east end of the parking lot near the Obstruction Point Road turn."}
+      ]
+    },
+    "mount-hood-south-side": {
+      "name": "Mount Hood, South Side",
+      "names": "Hood",
+      "distance_mi": 8.0,
+      "gain_ft": 5235,
+      "high_point_ft": 11235,
+      "trailhead": {"name": "Timberline Lodge", "src": "route"},
+      "landmarks": [
+        {"name": "Triangular Moraine", "ele_ft": 8500, "src": "route"},
+        {"name": "Devil's Kitchen", "ele_ft": 10400, "src": "route"}
+      ],
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mount-hood-south-side", "distance_mi": 8.0, "gain_ft": 5235, "high_point_ft": 11235}
+      ]
+    },
+    "mount-si": {
+      "name": "Mount Si (main trail)",
+      "names": "^(Mt|Mount)_Si(_|$)",
+      "distance_mi": 8.0,
+      "gain_ft": 3150,
+      "high_point_ft": 3900,
+      "trailhead": {"name": "Mount Si trailhead", "ele_ft": 660, "src": "route"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mount-si-main-trail", "distance_mi": 8.0, "gain_ft": 3150, "high_point_ft": 3900, "note": "The description gives 3,159 ft of gain. With the Haystack scramble: 8 mi, 3,360 ft, 4,180 ft high point."},
+        {"id": "wta", "publisher": "WTA", "kind": "hike page", "url": "https://www.wta.org/go-hiking/hikes/mount-si", "distance_mi": 8.0, "gain_ft": 3150}
+      ]
+    },
+    "mount-st-helens-worm-flows": {
+      "name": "Mount St. Helens, Worm Flows",
+      "names": "Helens",
+      "distance_mi": 12.0,
+      "gain_ft": 5700,
+      "high_point_ft": 8363,
+      "trailhead": {"name": "Marble Mountain Sno-Park", "ele_ft": 2600, "src": "route"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mount-st-helens-worm-flows", "distance_mi": 12.0, "gain_ft": 5700, "high_point_ft": 8363}
+      ]
+    },
+    "teneriffe-kamikaze": {
+      "name": "Mount Teneriffe via Kamikaze Falls and Serendipity Ridge",
+      "short": "Kamikaze",
+      "names": "Kamikaze|Serendipity",
+      "distance_mi": 7.5,
+      "gain_ft": 3900,
+      "high_point_ft": 4788,
+      "basis": "3,900 ft over the first 3.75 mi (serendipity-hike), doubled for the round trip; top from the Mount Teneriffe page",
+      "trailhead": {"name": "Mount Teneriffe parking lot", "ele_ft": 820, "src": "teneriffe"},
+      "landmarks": [
+        {"name": "Kamikaze Falls", "ele_ft": 2450, "src": "teneriffe"},
+        {"name": "Saddle above the falls", "ele_ft": 2950, "src": "teneriffe"},
+        {"name": "High meadow and rock band", "ele_ft": 4300, "src": "teneriffe"}
+      ],
+      "sources": [
+        {"id": "serendipity-hike", "publisher": "The Mountaineers", "kind": "activity", "url": "https://www.mountaineers.org/activities/activities/day-hike-mount-teneriffe-serendipity-ridge-11", "note": "The leader's notes give 3,900 ft over the first 3.75 mi."},
+        {"id": "serendipity-scramble", "publisher": "The Mountaineers", "kind": "activity", "url": "https://www.mountaineers.org/activities/activities/winter-scramble-mount-teneriffe-serendipity-ridge-7", "distance_mi": 8.0, "gain_ft": 3600, "note": "Up by Kamikaze Falls and Serendipity Ridge, maybe down the Mount Teneriffe trail."},
+        {"id": "teneriffe", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mount-teneriffe", "high_point_ft": 4788, "note": "Its trail description is this route: the falls at about 2,450 ft, a climbers trail from just before the falls 400 ft up to a saddle at about 2,950 ft, then the ridge, with a high meadow and rock band at about 4,300 ft."},
+        {"id": "falls", "publisher": "The Mountaineers", "kind": "route page", "title": "Teneriffe Falls", "url": "https://www.mountaineers.org/activities/routes-places/teneriffe-falls", "note": "To the falls only: 6.5 mi, 1,300 ft, 2,400 ft high point."}
+      ],
+      "notes": [
+        "No page lists this route's round trip. 7.5 mi doubles the 3.75 mi climb; the winter scramble listing gives 8.0 mi and 3,600 ft."
+      ]
+    },
+    "teneriffe-road": {
+      "name": "Mount Teneriffe (road trail)",
+      "short": "road trail",
+      "names": "Teneriffe(?!.*(Kamikaze|Serendipity))",
+      "distance_mi": 14.0,
+      "gain_ft": 3800,
+      "high_point_ft": 4788,
+      "trailhead": {"name": "Mount Teneriffe parking lot", "ele_ft": 820, "src": "route"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mount-teneriffe", "distance_mi": 14.0, "gain_ft": 3800, "high_point_ft": 4788, "note": "Snowshoe variant: 13 mi, 3,300 ft."},
+        {"id": "wta", "publisher": "WTA", "kind": "hike page", "url": "https://www.wta.org/go-hiking/hikes/mount-teneriffe", "distance_mi": 13.0, "gain_ft": 3800}
+      ],
+      "notes": [
+        "The Mountaineers page lists 14 mi and 3,800 ft, but its trail description is the Kamikaze Falls and Serendipity Ridge route (about 7.5 mi round trip). 14 mi fits this road trail, so the listing is used here. WTA lists the road trail at 13 mi."
+      ]
+    },
+    "mount-washington": {
+      "name": "Mount Washington (Snoqualmie)",
+      "names": "Washington",
+      "distance_mi": 8.0,
+      "gain_ft": 3200,
+      "high_point_ft": 4405,
+      "trailhead": {"name": "Mount Washington trailhead", "ele_ft": 1220, "src": "route"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/mount-washington-snoqualmie", "distance_mi": 8.0, "gain_ft": 3200, "high_point_ft": 4405},
+        {"id": "wta", "publisher": "WTA", "kind": "hike page", "url": "https://www.wta.org/go-hiking/hikes/mount-washington-1", "distance_mi": 8.5, "gain_ft": 3250}
+      ]
+    },
+    "sperry-peak": {
+      "name": "Sperry Peak",
+      "names": "Sperry",
+      "distance_mi": 8.0,
+      "gain_ft": 3800,
+      "high_point_ft": 6120,
+      "trailhead": {"name": "Sunrise Mine trailhead", "ele_ft": 2350, "src": "route"},
+      "landmarks": [
+        {"name": "Headlee Pass", "ele_ft": 4720, "mi": 2.7, "src": "route"}
+      ],
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "title": "Vesper, Sperry & Wolf Peaks", "url": "https://www.mountaineers.org/activities/routes-places/vesper-sperry-wolf-peaks", "distance_mi": 8.0, "gain_ft": 3800, "high_point_ft": 6120, "note": "Sperry Peak figures from the page text."}
+      ]
+    },
+    "west-tiger-3-cable-line": {
+      "name": "West Tiger 3 via the Cable Line",
+      "names": "Cable_Line|West_Tiger",
+      "distance_mi": 3.2,
+      "gain_ft": 2100,
+      "high_point_ft": 2522,
+      "trailhead": {"name": "Cable Line trailhead", "lat": 47.5307, "lon": -121.9871, "src": "activity"},
+      "sources": [
+        {"id": "route", "publisher": "The Mountaineers", "kind": "route page", "url": "https://www.mountaineers.org/activities/routes-places/tiger-mountain-area-review/west-tiger-mountain-no-3-cable-line", "distance_mi": 3.2, "gain_ft": 2100, "high_point_ft": 2522},
+        {"id": "activity", "publisher": "The Mountaineers", "kind": "activity", "url": "https://www.mountaineers.org/activities/activities/day-hike-west-tiger-mountain-no-3-cable-line-1763006281.9323044", "note": "Trailhead coordinate."}
+      ]
+    }
+  },
+  "climbs": {
+    "Alpine_Scramble_Bedal_Peak_via_Merry_Brook": {"route": "bedal-merry-brook"},
+    "Cable_Line_40_lbs_Pack_Nepal_Boots": {"route": "west-tiger-3-cable-line"},
+    "Cable_Line_43_lbs_Pack": {"route": "west-tiger-3-cable-line"},
+    "Cable_Line_Ascent_40_lbs_Pack": {"route": "west-tiger-3-cable-line"},
+    "Cable_Line_Ascent_47lb_Pack": {"route": "west-tiger-3-cable-line"},
+    "Cable_Line_Descent_47lb_Pack": {"route": "west-tiger-3-cable-line"},
+    "Camp_Muir": {"route": "camp-muir"},
+    "Camp_Muir_Max_Effort": {"route": "camp-muir"},
+    "Camp_Muir_Partway": {"route": "camp-muir"},
+    "Gothic_Peak": {"route": "gothic-peak"},
+    "Granite_Mountain": {"route": "granite-mountain"},
+    "Mailbox_Old_Trail_Up_New_Trail_Down_30lbs_Pack": {"up": "mailbox-old-trail", "down": "mailbox-new-trail"},
+    "Mailbox_Peak_New_Trail_1": {"route": "mailbox-new-trail"},
+    "Mailbox_Peak_New_Trail_2": {"route": "mailbox-new-trail"},
+    "Mailbox_Peak_New_Trail_3": {"route": "mailbox-new-trail"},
+    "Mailbox_Peak_New_Trail_4": {"route": "mailbox-new-trail"},
+    "Mailbox_Peak_Old_Trail": {"route": "mailbox-old-trail"},
+    "Mailbox_Peak_Old_Trail_60lbs_Pack": {"route": "mailbox-old-trail"},
+    "Mt_Angeles": {"route": "mount-angeles"},
+    "Mt_Hood_Summit_Attempt": {"route": "mount-hood-south-side"},
+    "Mt_Si": {"route": "mount-si"},
+    "Mt_Si_2": {"route": "mount-si"},
+    "Mt_Si_Ascent": {"route": "mount-si"},
+    "Mt_Si_Ascent_40_lbs_Pack": {"route": "mount-si"},
+    "Mt_Si_Descent_40_lbs_Pack": {"route": "mount-si"},
+    "Mt_Si_Partway": {"route": "mount-si"},
+    "Mt_St_Helens_Worm_Flows": {"route": "mount-st-helens-worm-flows"},
+    "Mt_Teneriffe_1": {"up": "teneriffe-kamikaze", "down": "teneriffe-road"},
+    "Mt_Teneriffe_2": {"route": "teneriffe-road"},
+    "Mt_Teneriffe_3": {"route": "teneriffe-road"},
+    "Mt_Teneriffe_Kamikaze_Route_1": {"route": "teneriffe-kamikaze"},
+    "Mt_Washington": {"route": "mount-washington"},
+    "Mt_Washington_Partway": {"route": "mount-washington"},
+    "Sperry_Peak": {"route": "sperry-peak"}
+  }
+}

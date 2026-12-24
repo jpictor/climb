@@ -1,0 +1,12 @@
+{
+  "name": "climb-infra",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Pins the AWS CDK CLI to a version that matches aws-cdk-lib in requirements.txt",
+  "scripts": {
+    "cdk": "cdk"
+  },
+  "devDependencies": {
+    "aws-cdk": "2.1144.0"
+  }
+}

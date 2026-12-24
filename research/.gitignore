@@ -1,0 +1,4 @@
+# Local copies of your climbs (GPS tracks and heart rate): personal data, never commit.
+data/
+__pycache__/
+*.csv

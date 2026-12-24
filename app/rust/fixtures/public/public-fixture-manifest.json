@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "fixtures": [
+    {
+      "path": "public/hrrr/hrrr-20261212-t15-f01-apcp.grib2",
+      "bytes": 255636,
+      "sha256": "a7e98baee1bdfcff994e0384e0c816e1a74f6c26cd4eb30307a06a183ca90cab",
+      "source": "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20261212/conus/hrrr.t15z.wrfsfcf01.grib2",
+      "license": "United States government work; NOAA data are public domain in the United States",
+      "identity": "approved byte range 61247675-61503310",
+      "scope": "complete full-CONUS variable message",
+      "routeDerived": false,
+      "variables": ["APCP"]
+    },
+    {
+      "path": "public/hrrr/hrrr-20261212-t15-f01-categorical.grib2",
+      "bytes": 62885,
+      "sha256": "221efa98fcc4bf1ece98f96fa437c0cf1b7f658a128743da1dc955add8f0458a",
+      "source": "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20261212/conus/hrrr.t15z.wrfsfcf01.grib2",
+      "license": "United States government work; NOAA data are public domain in the United States",
+      "identity": "approved byte range 61801367-61864251",
+      "scope": "complete full-CONUS variable messages",
+      "routeDerived": false,
+      "variables": ["CRAIN", "CSNOW", "CICEP", "CFRZR"]
+    },
+    {
+      "path": "public/hrrr/hrrr-20261212-t15-f01-snod-tmp.grib2",
+      "bytes": 1506274,
+      "sha256": "6c5b441b9a9d529de188941c8aeeffbbd248172aea2253cac73ce24cd95a745e",
+      "source": "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20261212/conus/hrrr.t15z.wrfsfcf01.grib2",
+      "license": "United States government work; NOAA data are public domain in the United States",
+      "identity": "approved byte range 44579841-46086114",
+      "scope": "complete full-CONUS variable messages",
+      "routeDerived": false,
+      "variables": ["SNOD", "TMP"]
+    },
+    {
+      "path": "public/hrrr/hrrr-20261212-t15-f01-wind.grib2",
+      "bytes": 4525087,
+      "sha256": "cb45c7e9a4f2b26c1f869284bb3c5033fd59776f4cda459afe728fb0ec6f8cad",
+      "source": "https://noaa-hrrr-bdp-pds.s3.amazonaws.com/hrrr.20261212/conus/hrrr.t15z.wrfsfcf01.grib2",
+      "license": "United States government work; NOAA data are public domain in the United States",
+      "identity": "approved byte range 52661592-57186678",
+      "scope": "complete full-CONUS variable messages",
+      "routeDerived": false,
+      "variables": ["UGRD", "VGRD"]
+    }
+  ]
+}

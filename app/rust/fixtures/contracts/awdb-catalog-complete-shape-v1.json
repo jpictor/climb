@@ -1,0 +1,17 @@
+[
+  {
+    "stationTriplet": "000:WA:SNTL",
+    "stateCode": "WA",
+    "elevation": 1000.0,
+    "elevationUnitCode": "ft",
+    "dataTimeZone": -8,
+    "stationElements": [
+      {"elementCode": "TOBS"},
+      {"elementCode": "PREC"},
+      {"elementCode": "SNWD"},
+      {"elementCode": "WTEQ"},
+      {"elementCode": "TMAX"},
+      {"elementCode": "TMIN"}
+    ]
+  }
+]

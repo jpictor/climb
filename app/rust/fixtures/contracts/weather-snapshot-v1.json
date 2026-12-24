@@ -1,0 +1,177 @@
+{
+  "version": 1,
+  "generated_at": "2026-01-02T03:04:05Z",
+  "layers": {
+    "temperature_c": [
+      {
+        "start_epoch_s": 0,
+        "end_epoch_s": 300,
+        "value": {
+          "minimum": -1.2,
+          "maximum": -0.8
+        },
+        "confidence": "low",
+        "reasons": [
+          "modeled_source"
+        ],
+        "provenance": {
+          "sources": [
+            "hrrr"
+          ],
+          "modeled": true,
+          "filled": false,
+          "evidence": [
+            "modeled"
+          ]
+        }
+      }
+    ],
+    "wind_kmh": [
+      {
+        "start_epoch_s": 0,
+        "end_epoch_s": 300,
+        "value": {
+          "minimum": 8.4,
+          "maximum": 9.1
+        },
+        "confidence": "low",
+        "reasons": [
+          "modeled_source"
+        ],
+        "provenance": {
+          "sources": [
+            "hrrr"
+          ],
+          "modeled": true,
+          "filled": false,
+          "evidence": [
+            "modeled"
+          ]
+        }
+      }
+    ],
+    "wind_chill_c": [
+      {
+        "start_epoch_s": 0,
+        "end_epoch_s": 300,
+        "value": {
+          "minimum": -3.0,
+          "maximum": -2.5
+        },
+        "confidence": "low",
+        "reasons": [
+          "modeled_source"
+        ],
+        "provenance": {
+          "sources": [
+            "hrrr"
+          ],
+          "modeled": true,
+          "filled": false,
+          "evidence": [
+            "modeled"
+          ]
+        }
+      }
+    ],
+    "precipitation": [
+      {
+        "start_epoch_s": 0,
+        "end_epoch_s": 300,
+        "value": {
+          "amount_mm": 0.2,
+          "kind": "snow"
+        },
+        "confidence": "low",
+        "reasons": [
+          "modeled_source"
+        ],
+        "provenance": {
+          "sources": [
+            "hrrr"
+          ],
+          "modeled": true,
+          "filled": false,
+          "evidence": [
+            "modeled"
+          ]
+        }
+      }
+    ],
+    "snow_ground": [
+      {
+        "start_epoch_s": 0,
+        "end_epoch_s": 300,
+        "value": "likely",
+        "confidence": "medium",
+        "reasons": [
+          "two_modeled_sources_agree"
+        ],
+        "provenance": {
+          "sources": [
+            "hrrr",
+            "snodas"
+          ],
+          "modeled": true,
+          "filled": false,
+          "evidence": [
+            "modeled"
+          ]
+        }
+      }
+    ]
+  },
+  "suggestions": [
+    {
+      "version": 1,
+      "kind": "surface_snow",
+      "start_epoch_s": 0,
+      "end_epoch_s": 300,
+      "confidence": "medium",
+      "reasons": [
+        "two_modeled_sources_agree"
+      ],
+      "sources": [
+        "hrrr",
+        "snodas"
+      ]
+    }
+  ],
+  "source_summary": {
+    "awdb": {
+      "available": false,
+      "modeled": false
+    },
+    "hrrr": {
+      "available": true,
+      "modeled": true
+    },
+    "snodas": {
+      "available": true,
+      "modeled": true
+    }
+  },
+  "sources": [
+    {
+      "source": "hrrr",
+      "product": "hrrr",
+      "source_version": "hrrr_operational",
+      "modeled": true,
+      "native_valid_from": "2026-01-02T03:00:00Z",
+      "native_valid_to": "2026-01-02T04:00:00Z",
+      "spatial_resolution_m": 3000.0,
+      "temporal_resolution_s": 3600,
+      "source_age_s": 300,
+      "interpolation": [
+        "linear_hourly",
+        "interval_hold"
+      ],
+      "limitations": [
+        "modeled_estimate"
+      ],
+      "evidence": [
+        "modeled"
+      ]
+    }
+  ]
+}

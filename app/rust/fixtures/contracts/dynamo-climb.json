@@ -1,0 +1,18 @@
+{
+  "pk": "USER#SYNTHETIC_SUB",
+  "sk": "CLIMB#0000000000000000",
+  "climb_id": "0000000000000000",
+  "status": "READY",
+  "filename": "SYNTHETIC_FILE.gpx",
+  "label": "SYNTHETIC_LABEL",
+  "pack_weight": 0.0,
+  "uploaded_at": "2000-01-01T00:00:00Z",
+  "processed_at": "2000-01-01T00:01:00Z",
+  "error": null,
+  "date": "2000-01-01",
+  "analyzer_version": "v0-synthetic",
+  "analyzer_build": "SYNTHETIC_BUILD",
+  "summary_json": "{\"kind\":\"ascent\",\"synthetic\":true}",
+  "labels_json": "{\"input\":{},\"derived\":{}}",
+  "reanalysis_json": "{\"build\":\"SYNTHETIC_BUILD\"}"
+}

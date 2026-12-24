@@ -1,0 +1,4 @@
+# Lambda runtime dependencies (boto3 comes from the Lambda Python runtime).
+numpy==2.5.3
+defusedxml==0.7.1
+tzdata==2026.4

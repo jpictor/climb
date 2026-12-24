@@ -1,0 +1,16 @@
+{
+  "version": "2.0",
+  "rawPath": "/api/climbs",
+  "requestContext": {
+    "authorizer": {
+      "jwt": {
+        "claims": {
+          "sub": "SYNTHETIC_SUB"
+        }
+      }
+    },
+    "http": {"method": "GET"}
+  },
+  "body": "{\"synthetic\":true}",
+  "isBase64Encoded": false
+}

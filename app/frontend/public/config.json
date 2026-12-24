@@ -1,0 +1,4 @@
+{
+  "mode": "dev",
+  "note": "Local development only. The publish script replaces this file with the Cognito settings for the deployed environment."
+}

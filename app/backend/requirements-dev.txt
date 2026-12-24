@@ -1,0 +1,3 @@
+# Local development: runtime deps plus boto3 for the AWS storage backend.
+-r requirements.txt
+boto3==1.43.108
