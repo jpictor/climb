@@ -18,11 +18,13 @@ deployment runs at https://climb.pictorlabs.com (and https://climb-dev.pictorlab
 
 ## Setup
 
-Needs Python 3.12, Node 20.19+ or 22.12+, and AWS CLI v2 (for deploys).
+Needs Python 3.12, Node 22.12+ (or 24), AWS CLI v2 (for deploys), and rustup for the Rust workspace
+(`app/rust/rust-toolchain.toml` installs Rust 1.100.1 and the `aarch64-unknown-linux-gnu` target).
 
 ```sh
 uv venv --python 3.12 app/.venv            # or: python3.12 -m venv app/.venv
 uv pip install --python app/.venv/bin/python -r app/backend/requirements-dev.txt -r app/infra/requirements.txt
+# or: app/.venv/bin/pip install -r app/backend/requirements-dev.txt -r app/infra/requirements.txt
 (cd app/frontend && npm ci)
 (cd app/infra && npm ci)                   # pins the CDK CLI that matches aws-cdk-lib
 ```
@@ -383,7 +385,9 @@ To run Climb in your own AWS account you need:
 
 Then copy `environments.example.json` to `environments.json`, replace every placeholder (account
 `111111111111`, `example.com`, the certificate ARN, `you@example.com`), check it with
-`cd app/infra && npx cdk synth -c environment=dev --quiet -o /private/tmp/climb-synth`, and follow the steps
+`app/scripts/build_lambda.sh` and then
+`cd app/infra && npx cdk synth -c environment=dev --quiet -o /private/tmp/climb-synth` (synth reads the Lambda
+bundle that build_lambda.sh writes to `app/build/lambda`; deploy.sh builds it for you), and follow the steps
 above. Local development (`local_server.py` and `npm run dev`) needs none of this.
 
 ## Releasing a change

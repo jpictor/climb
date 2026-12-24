@@ -319,7 +319,8 @@ dev. Never change prod data or accounts without the maintainer's explicit confir
   `PYTHONDONTWRITEBYTECODE=1`.
 - **CDK:** `npx cdk synth -c environment=<env> --quiet -o /private/tmp/<dir>` checks the config and templates
   without touching AWS. Without a real `environments.json`, prefix it with
-  `CLIMB_ENVIRONMENTS_FILE=environments.example.json`.
+  `CLIMB_ENVIRONMENTS_FILE=environments.example.json`. In a fresh clone, run `app/scripts/build_lambda.sh` first:
+  synth reads the bundle in `app/build/lambda`.
 - **Rust R0/R1:** from `app/rust`, run `cargo fmt --check`,
   `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
   `cargo build --workspace --release`, and
