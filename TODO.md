@@ -29,15 +29,14 @@ The site stores GPS tracks, heart rate, body weight and birth year. Heart rate m
 such as Washington's My Health My Data Act, which has consent and deletion rules; get that checked before the site
 opens to more users.
 
-1. **A working privacy contact.** The privacy page lists `privacy@pictorlabs.com`, but pictorlabs.com has no MX
-   record, so mail to it bounces. Set up receiving (Amazon SES inbound forwarding to the maintainer's mailbox, or
-   Google Workspace) and reply as that address.
-2. **Privacy zones:** hide the part of a public track near a chosen location (home), on the map and in exported data.
-3. **Per-climb visibility:** today a profile is all public or all private.
-4. **Hide body numbers publicly:** an owner setting to keep heart rate, weight and the numbers derived from them off
+The privacy contact on the privacy page, privacy@pictorlabs.com, receives mail (since 2026-12-24).
+
+1. **Privacy zones:** hide the part of a public track near a chosen location (home), on the map and in exported data.
+2. **Per-climb visibility:** today a profile is all public or all private.
+3. **Hide body numbers publicly:** an owner setting to keep heart rate, weight and the numbers derived from them off
    public pages.
-5. **Full account deletion:** "Delete my data" keeps the Cognito sign-in account and its place under the cap.
-6. **Verified deletion:** deletion can report success while S3 objects remain, because DeleteObjects errors aren't
+4. **Full account deletion:** "Delete my data" keeps the Cognito sign-in account and its place under the cap.
+5. **Verified deletion:** deletion can report success while S3 objects remain, because DeleteObjects errors aren't
    checked (code audit finding CODE-002).
-7. **Data export:** a download of everything the site holds for an account.
-8. **Consent at sign-up** for processing health data, and an updated privacy policy to match.
+6. **Data export:** a download of everything the site holds for an account.
+7. **Consent at sign-up** for processing health data, and an updated privacy policy to match.

@@ -456,7 +456,7 @@ back to `/auth/callback`. A first social sign-in then asks for the rest of the p
 ## Before going public
 
 - The privacy page (`app/frontend/src/pages/Privacy.tsx`) is a draft. Its contact address,
-  privacy@pictorlabs.com, is a placeholder.
+  privacy@pictorlabs.com, receives mail; the policy text itself still needs review (see TODO.md).
 - API requests are throttled at the stage level (50 requests/s, burst 100). Each account can hold up to
   2,000 climbs, and sign-up closes at `maxUsers` accounts. There are no per-user request quotas yet.
 - Map tiles come from USGS The National Map (public domain) and OpenTopoMap (free for light use, with
