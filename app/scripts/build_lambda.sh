@@ -23,5 +23,9 @@ cp -R "$APP/backend/climb_core" "$APP/backend/climb_api" "$OUT/"
 find "$OUT" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$OUT/numpy" -type d -name tests -prune -exec rm -rf {} +
 rm -f "$OUT/climb_api/storage_local.py"
+# Console scripts' shebangs hold the builder's venv path and RECORD hashes them: drop both, so every machine
+# builds the same bundle.
+rm -rf "$OUT/bin"
+rm -f "$OUT"/*.dist-info/RECORD
 
 echo "Lambda bundle: $OUT ($(du -sh "$OUT" | cut -f1))"

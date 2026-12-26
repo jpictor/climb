@@ -1,0 +1,33 @@
+# Every push to main: the checks, then a release to dev, then a release to prod once the prod
+# environment's required reviewer approves it in GitHub. Pull requests never run this workflow.
+# Actions logs of this repository are public. README.md, "Continuous delivery (GitHub Actions)".
+name: release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
+  dev:
+    needs: checks
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: dev
+    permissions:
+      contents: read
+      id-token: write
+
+  prod:
+    needs: dev
+    uses: ./.github/workflows/deploy-environment.yml
+    with:
+      environment: prod
+    permissions:
+      contents: read
+      id-token: write

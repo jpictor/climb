@@ -23,6 +23,22 @@ weather Lambdas to dev).
 Gate after fixing: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
 `cargo test --workspace`, release build, aarch64 check, the fixture scan, then an independent re-review.
 
+## Pipeline IAM hardening
+
+The GitHub release roles (`app/infra/github-deploy-roles.yaml`, README "Continuous delivery") are scoped to
+their environment where IAM allows, but they share the account's CDK bootstrap roles with each other and with
+`climb-deployer`. Today prod is protected from the dev side by GitHub settings (main only, a required reviewer,
+no credentials for pull requests), not by IAM.
+
+1. **A separate CDK bootstrap qualifier for prod**, so the dev release role can't assume the roles that deploy
+   prod. This changes the four stacks' synthesizer and needs a bootstrap of its own.
+2. **Narrow the bootstrap CloudFormation execution policy** (`cdk bootstrap --cloudformation-execution-policies`)
+   to the services Climb uses, instead of AdministratorAccess.
+3. **Drop the lookup role from the release roles.** It's ReadOnlyAccess account-wide, so the dev role can read
+   prod's table and data bucket. Instead give each role `dynamodb:Scan` on its own table only, limited by IAM
+   conditions to the attributes `reanalysis_status.py` reads, with a CI-only flag in the script that reads the
+   table with the profile's own credentials.
+
 ## Privacy controls before more users
 
 The site stores GPS tracks, heart rate, body weight and birth year. Heart rate may count as health data under laws

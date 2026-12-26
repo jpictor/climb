@@ -26,15 +26,23 @@ if [[ -n "$PROVIDERS" ]]; then
     if echo "$err" | grep -q ResourceNotFoundException; then
       die "secret $SECRET does not exist yet; create it first (see README.md, 'Social sign-in')"
     fi
-    echo "warning: could not check secret $SECRET with this profile: $err" >&2
+    if ci_mode; then
+      echo "warning: could not check secret $SECRET with this profile: $err" | ci_redact >&2
+    else
+      echo "warning: could not check secret $SECRET with this profile: $err" >&2
+    fi
   fi
 fi
 
 SIGN_IN="${PROVIDERS:-no social providers}"
 [[ "$(ctx env.allowEmailSignIn)" == "False" ]] || SIGN_IN="$SIGN_IN, email"
 echo "Environment:  $ENV_NAME  ->  https://$(ctx env.domain)"
-echo "Account:      $(ctx account)  $REGION"
-echo "Deploying as: $CALLER_ARN"
+if ci_mode; then
+  echo "Account:      (not shown in CI)  $REGION"
+else
+  echo "Account:      $(ctx account)  $REGION"
+  echo "Deploying as: $CALLER_ARN"
+fi
 echo "Sign-in:      $SIGN_IN"
 confirm "Deploy?"
 
@@ -45,8 +53,23 @@ cd "$APP/infra"
 export CDK_DISABLE_CLI_TELEMETRY=true JSII_SILENCE_WARNING_UNTESTED_NODE_VERSION=1
 APPROVAL=broadening
 [[ "$ASSUME_YES" -eq 1 ]] && APPROVAL=never
-npx cdk deploy --all -c environment="$ENV_NAME" --profile "$PROFILE" \
-  --require-approval "$APPROVAL" ${EXTRA[@]+"${EXTRA[@]}"}
+if ci_mode; then
+  # CDK's full output names ARNs, physical resource IDs and stack outputs: keep it in a temp file and print
+  # only the progress and result lines (and, on failure, the error lines).
+  log="$(mktemp)"
+  status=0
+  npx cdk deploy --all -c environment="$ENV_NAME" --profile "$PROFILE" --progress events \
+    --require-approval "$APPROVAL" ${EXTRA[@]+"${EXTRA[@]}"} > "$log" 2>&1 || status=$?
+  ci_filter < "$log"
+  if [[ "$status" -ne 0 ]]; then
+    { grep -E 'FAILED|[Ee]rror|❌' "$log" || true; } | tail -n 40 | ci_redact
+  fi
+  rm -f "$log"
+  [[ "$status" -eq 0 ]] || exit "$status"
+else
+  npx cdk deploy --all -c environment="$ENV_NAME" --profile "$PROFILE" \
+    --require-approval "$APPROVAL" ${EXTRA[@]+"${EXTRA[@]}"}
+fi
 
 echo
 echo "Infrastructure deployed. Publish the site next:"

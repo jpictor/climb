@@ -71,3 +71,15 @@ confirm() {
   read -r -p "$1 [y/N] " answer || true
   [[ "$answer" == "y" || "$answer" == "Y" ]] || die "cancelled"
 }
+
+# CI mode (CLIMB_CI=1, set by the GitHub workflow): print less, because Actions logs are public. It changes
+# only what the scripts print, never credentials or prompts.
+ci_mode() { [[ "${CLIMB_CI:-}" == 1 ]]; }
+
+# ci_redact: stdin to stdout with every ARN replaced by <arn>.
+ci_redact() { sed -E 's#arn:aws[a-z-]*:[^[:space:]"]*#<arn>#g'; }
+
+# ci_filter: from `cdk deploy` output, only the progress, result and AnalyzerBuild lines, ARNs redacted.
+ci_filter() {
+  { grep -E '✅|❌|deploying\.\.\.|\(no changes\)|Deployment time|Total time|\.AnalyzerBuild = ' || true; } | ci_redact
+}

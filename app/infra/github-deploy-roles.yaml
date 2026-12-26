@@ -1,0 +1,180 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Climb: the GitHub Actions OIDC provider and one release role per environment (climb-github-dev,
+  climb-github-prod), used by .github/workflows/deploy-environment.yml to run app/scripts/release.sh.
+  Each role trusts only that repository's GitHub environment of the same name. Deploy once with an admin
+  profile (see README.md, "Continuous delivery (GitHub Actions)").
+Parameters:
+  GitHubRepository:
+    Type: String
+    Description: GitHub repository allowed to assume the roles, as owner/repo
+    AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  CreateOidcProvider:
+    Type: String
+    Description: '"false" when the account already has the token.actions.githubusercontent.com provider'
+    AllowedValues: ["true", "false"]
+    Default: "true"
+  DevDistributionId:
+    Type: String
+    Description: CloudFront distribution ID of the dev site (ClimbWebStack-dev output DistributionId)
+    AllowedPattern: "^[A-Z0-9]{10,20}$"
+  ProdDistributionId:
+    Type: String
+    Description: CloudFront distribution ID of the prod site (ClimbWebStack-prod output DistributionId)
+    AllowedPattern: "^[A-Z0-9]{10,20}$"
+Conditions:
+  CreateProvider: !Equals [!Ref CreateOidcProvider, "true"]
+Resources:
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: CreateProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList:
+        - sts.amazonaws.com
+      # IAM doesn't check these for GitHub's provider; they only make the create deterministic.
+      ThumbprintList:
+        - 6938fd4d98bab03faadb97b34396831e3780aea1
+        - 1c58a3a8518e8759bf075b76b750d4f2df264fcd
+
+  # What both roles can and can't be limited to (README "Continuous delivery (GitHub Actions)"):
+  # - Scoped to one environment: the Climb*Stack-<env> stacks, the climb/<env>/* secrets, the
+  #   climb-web-<env>-<account> site bucket and that environment's CloudFront distribution.
+  # - Shared, because CDK bootstraps one set of roles per account and region (qualifier hnb659fds):
+  #   the deploy and file-publishing roles. The deploy role hands CloudFormation the bootstrap execution
+  #   role, which has AdministratorAccess, so either role can deploy any stack in the account, the other
+  #   environment's included. Prod is guarded on GitHub: main only, a required reviewer, no credentials
+  #   for pull requests.
+  # - Shared and account-wide: the lookup role (ReadOnlyAccess), which reanalysis_status.py uses to count
+  #   climbs. Through it either role can read the other environment's table and data bucket.
+  # - No CloudWatch Logs access: release.sh doesn't read logs.
+  DevRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: climb-github-dev
+      Description: Releases Climb dev from GitHub Actions (environment dev)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateProvider
+                - !Ref GitHubOidcProvider
+                - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:dev
+      Policies:
+        - PolicyName: climb-release-dev
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Shared by both environments; see the comment above DevRole.
+              - Sid: UseCdkBootstrapRoles
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-deploy-role-${AWS::AccountId}-${AWS::Region}
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-file-publishing-role-${AWS::AccountId}-${AWS::Region}
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-lookup-role-${AWS::AccountId}-${AWS::Region}
+              - Sid: ReadClimbStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/Climb*Stack-dev/*
+              - Sid: CheckSignInSecret
+                Effect: Allow
+                Action: secretsmanager:DescribeSecret
+                Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:climb/dev/*
+              - Sid: PublishSiteBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:${AWS::Partition}:s3:::climb-web-dev-${AWS::AccountId}
+              - Sid: PublishSiteObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::climb-web-dev-${AWS::AccountId}/*
+              - Sid: InvalidateSite
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${DevDistributionId}
+
+  ProdRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: climb-github-prod
+      Description: Releases Climb prod from GitHub Actions (environment prod)
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !If
+                - CreateProvider
+                - !Ref GitHubOidcProvider
+                - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:prod
+      Policies:
+        - PolicyName: climb-release-prod
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              # Shared by both environments; see the comment above DevRole.
+              - Sid: UseCdkBootstrapRoles
+                Effect: Allow
+                Action: sts:AssumeRole
+                Resource:
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-deploy-role-${AWS::AccountId}-${AWS::Region}
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-file-publishing-role-${AWS::AccountId}-${AWS::Region}
+                  - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:role/cdk-hnb659fds-lookup-role-${AWS::AccountId}-${AWS::Region}
+              - Sid: ReadClimbStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeStacks
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResources
+                Resource: !Sub arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/Climb*Stack-prod/*
+              - Sid: CheckSignInSecret
+                Effect: Allow
+                Action: secretsmanager:DescribeSecret
+                Resource: !Sub arn:${AWS::Partition}:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:climb/prod/*
+              - Sid: PublishSiteBucket
+                Effect: Allow
+                Action: s3:ListBucket
+                Resource: !Sub arn:${AWS::Partition}:s3:::climb-web-prod-${AWS::AccountId}
+              - Sid: PublishSiteObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource: !Sub arn:${AWS::Partition}:s3:::climb-web-prod-${AWS::AccountId}/*
+              - Sid: InvalidateSite
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ProdDistributionId}
+
+Outputs:
+  DevRoleArn:
+    Value: !GetAtt DevRole.Arn
+  ProdRoleArn:
+    Value: !GetAtt ProdRole.Arn
+  OidcProviderArn:
+    Value: !If
+      - CreateProvider
+      - !Ref GitHubOidcProvider
+      - !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com

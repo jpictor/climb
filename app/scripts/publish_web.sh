@@ -72,9 +72,13 @@ EOF
 grep -q '"mode": "cognito"' dist/config.json || die "dist/config.json was not written"
 
 echo "Site:   $SITE_URL"
-echo "Bucket: s3://$BUCKET   Distribution: $DIST_ID"
-echo "Config:"
-cat dist/config.json
+if ci_mode; then
+  echo "Config: dist/config.json written"
+else
+  echo "Bucket: s3://$BUCKET   Distribution: $DIST_ID"
+  echo "Config:"
+  cat dist/config.json
+fi
 confirm "Publish?"
 
 aws s3 sync dist/assets "s3://$BUCKET/assets" --profile "$PROFILE" --region "$REGION" --only-show-errors \
@@ -85,4 +89,8 @@ aws s3 sync dist "s3://$BUCKET" --profile "$PROFILE" --region "$REGION" --only-s
 INVALIDATION="$(aws cloudfront create-invalidation --profile "$PROFILE" --distribution-id "$DIST_ID" \
                   --paths "/*" --query Invalidation.Id --output text)"
 
-echo "Published. CloudFront invalidation $INVALIDATION takes a minute or two; then open $SITE_URL"
+if ci_mode; then
+  echo "Published. CloudFront invalidation started; then open $SITE_URL"
+else
+  echo "Published. CloudFront invalidation $INVALIDATION takes a minute or two; then open $SITE_URL"
+fi

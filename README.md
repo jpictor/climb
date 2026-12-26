@@ -388,7 +388,8 @@ Then copy `environments.example.json` to `environments.json`, replace every plac
 `app/scripts/build_lambda.sh` and then
 `cd app/infra && npx cdk synth -c environment=dev --quiet -o /private/tmp/climb-synth` (synth reads the Lambda
 bundle that build_lambda.sh writes to `app/build/lambda`; deploy.sh builds it for you), and follow the steps
-above. Local development (`local_server.py` and `npm run dev`) needs none of this.
+above. Local development (`local_server.py` and `npm run dev`) needs none of this. To release from GitHub
+Actions instead, see [Continuous delivery](#continuous-delivery-github-actions).
 
 ## Releasing a change
 
@@ -416,6 +417,101 @@ The Sysop page shows the progress, and can re-analyze the outdated climbs or eve
 reads three status fields per climb through the CDK lookup role (read-only). Exit status 1 means some climbs
 aren't on the new build; 2 means `--wait` timed out. A climber's own "Re-analyze" on one climb, and a time-zone
 change, show those climbs as processing until they're done.
+
+## Continuous delivery (GitHub Actions)
+
+Three workflows in `.github/workflows/` test every change and release main:
+
+- `checks.yml` runs on every pull request, Dependabot's and forks' included: the frontend build, a Python syntax
+  check, `src/run_report.py` over `test-data/` (0 failing checks), `build_lambda.sh` plus `cdk synth` for dev and
+  prod with `environments.example.json`, the Rust gate, and a gitleaks scan of the whole history. These jobs get
+  no AWS credentials and no secrets, and don't need any. The workflows use `pull_request`, never
+  `pull_request_target`.
+- `release.yml` runs on every push to main: the same checks, then `deploy-environment.yml` for dev, then for
+  prod.
+- `deploy-environment.yml` runs `app/scripts/release.sh <env> --yes`, the same steps as a local release: deploy,
+  publish, the re-analysis wait and the smoke checks. Each job runs in the GitHub environment of the same name.
+  One release per environment runs at a time, and a running one is never cancelled.
+
+Prod waits until the `prod` environment's required reviewer approves it in GitHub, after dev has released.
+Before approving, a reviewer can run `cd app/infra && npx cdk diff -c environment=prod --profile <deployer>`
+locally.
+
+Every job runs on GitHub's `ubuntu-24.04-arm` runners (free for public repositories). The checks run the
+analyzer from the built Lambda bundle with the runner's own Python, which proves the bundle's arm64 wheels work.
+`build_lambda.sh` drops pip's console scripts and `RECORD` files, which name the builder's paths, so a bundle
+built on a Mac and one built on the runner hash the same. A new bundle hash updates only the Lambda code; the
+analyzer build, and with it re-analysis, depends on `analyzer.py` alone.
+
+**AWS credentials.** No access keys are stored. The deploy job asks GitHub for an OIDC token (audience
+`sts.amazonaws.com`) and exchanges it for one hour of that environment's release role, written to a temporary
+named profile (`climb-ci`) that the scripts use with `--profile` as they do locally. The roles come from
+`app/infra/github-deploy-roles.yaml`, deployed once with an admin profile as its own stack:
+
+```sh
+aws cloudformation deploy --template-file app/infra/github-deploy-roles.yaml \
+  --stack-name ClimbGitHubDeployStack --capabilities CAPABILITY_NAMED_IAM \
+  --parameter-overrides GitHubRepository=<owner>/<repo> \
+    DevDistributionId=<dev DistributionId output> ProdDistributionId=<prod DistributionId output> \
+  --profile <admin-profile> --region us-east-1
+```
+
+It creates the account's OIDC provider for `token.actions.githubusercontent.com` (pass `CreateOidcProvider=false`
+when the account already has one) and the roles `climb-github-dev` and `climb-github-prod`. Each role trusts only
+tokens for `repo:<owner>/<repo>:environment:<env>`, so only a job running in that GitHub environment can assume
+it, and its policy matches `climb-deployer` (`deployer-role.yaml`), cut down to one environment where IAM allows:
+
+- **Scoped to its environment:** describing the `Climb*Stack-<env>` stacks, checking the `climb/<env>/*` sign-in
+  secret, the `climb-web-<env>-<account>` site bucket, and invalidating that environment's CloudFront
+  distribution.
+- **Shared by both environments:** the CDK bootstrap roles. CDK bootstraps one set per account and region, so
+  both roles assume the same deploy and file-publishing roles, and the deploy role hands CloudFormation the
+  bootstrap execution role, which has AdministratorAccess by default. The dev role could therefore deploy any
+  stack in the account, prod's included. `climb-deployer` has the same reach.
+- **Account-wide read access:** `reanalysis_status.py` counts climbs through the CDK lookup role, which has
+  ReadOnlyAccess. Through it the dev role can read prod's table and data bucket, which hold every user's data.
+- **No CloudWatch Logs access:** a release doesn't read logs.
+
+What keeps prod safe from the dev side is on GitHub: both environments accept deployments from main only, prod
+needs its reviewer, and pull requests never get credentials. TODO.md lists the IAM hardening that would close
+the gaps.
+
+**GitHub settings.** Create the environments before the first push to main: a workflow that names a missing
+environment creates it without protection.
+
+- `dev`: deployment branches limited to `main`.
+- `prod`: deployment branches limited to `main`, and yourself as required reviewer.
+
+Each environment gets two secrets. Environment secrets only reach jobs in that environment; repository secrets
+would also reach pull requests from branches of the same repository, so none are used.
+
+- `CLIMB_ENVIRONMENTS_JSON`: `environments.json` with only that environment, on one line, so GitHub masks it whole:
+  ```sh
+  jq -c '{account, region, hostedZoneId, zoneName, certificateArn, environments: {dev: .environments.dev}}' \
+    app/infra/environments.json | gh secret set CLIMB_ENVIRONMENTS_JSON --env dev
+  ```
+  The job writes it to a temporary file and points `CLIMB_ENVIRONMENTS_FILE` at it.
+- `AWS_ROLE_ARN`: the stack's `DevRoleArn` or `ProdRoleArn` output, for example
+  `aws cloudformation describe-stacks --stack-name ClimbGitHubDeployStack --query "Stacks[0].Outputs[?OutputKey=='DevRoleArn'].OutputValue" --output text --profile <admin-profile> | gh secret set AWS_ROLE_ARN --env dev`.
+
+Pipe the values in as above; `--body` would put them in your shell history. Turning on "Require actions to be
+pinned to a full-length commit SHA" in the repository's Actions settings enforces what the workflows already do.
+
+**Public logs.** A public repository's Actions logs are public. GitHub masks the secrets themselves, and
+`app/scripts/ci_mask.py` masks what's derived from them or read at run time: the account, zone, certificate,
+emails and sign-in prefix from the settings, and the four stacks' IDs, outputs (all but the site URL and other
+public ones) and physical resource IDs. With `CLIMB_CI=1`, which only the workflow sets, the scripts also print
+less: `deploy.sh` shows neither the account nor the caller and keeps CDK's output to its progress and result
+lines, and `publish_web.sh` shows neither the bucket, the distribution, `config.json` nor the invalidation.
+Credentials and prompts work the same either way.
+
+**Forks.** A fork's workflows run its checks without any setup. To release from a fork, deploy
+`github-deploy-roles.yaml` in your own account with `GitHubRepository=<you>/<fork>`, create the two environments
+as above, and store your own two secrets in each. Until then, the dev job fails at "Deployment settings" with a
+pointer here.
+
+The local `app/scripts/release.sh <env> --profile <deployer>` still works unchanged and is the fallback when
+GitHub is down or a release needs a person at the keyboard.
 
 ## Social sign-in
 
