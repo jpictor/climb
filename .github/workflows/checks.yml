@@ -1,0 +1,160 @@
+# Checks for every pull request (Dependabot's and forks' included) and, through release.yml, every push to
+# main: frontend build, Python syntax, the season report over test-data, the Lambda bundle plus CDK synth,
+# the Rust gate and a gitleaks secret scan. No job here gets AWS credentials or secrets, and none needs them.
+# Actions logs of this repository are public. README.md, "Continuous delivery (GitHub Actions)".
+name: checks
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: app/frontend/package-lock.json
+      - name: Typecheck and build
+        working-directory: app/frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+  python-syntax:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Parse every Python file
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: >-
+          git ls-files -z '*.py' | python -c "import ast,sys; fs=sys.stdin.read().split('\0')[:-1];
+          [ast.parse(open(f,encoding='utf-8').read(), f) for f in fs]; print(len(fs), 'Python files parse')"
+
+  season-report:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the analyzer's dependencies
+        run: pip install --disable-pip-version-check -r app/backend/requirements.txt
+      - name: Season report over test-data
+        run: python src/run_report.py
+      - name: No failing checks
+        run: |
+          grep -E '^[0-9]+ checks, [0-9]+ not passing\.$' report/master-analysis.txt
+          grep -Eq '^[0-9]+ checks, 0 not passing\.$' report/master-analysis.txt
+
+  lambda-cdk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      CDK_DISABLE_CLI_TELEMETRY: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Python and CDK dependencies
+        run: |
+          python -m venv app/.venv
+          app/.venv/bin/pip install --disable-pip-version-check -r app/backend/requirements-dev.txt -r app/infra/requirements.txt
+          (cd app/infra && npm ci --no-audit --no-fund)
+      - name: Build the Lambda bundle
+        run: app/scripts/build_lambda.sh
+      - name: Run the analyzer from the bundle (native arm64)
+        run: >-
+          python -I -S -B -c "import sys; sys.path.insert(0,'app/build/lambda'); import numpy, defusedxml;
+          from climb_core import analyzer; r = analyzer.analyze('test-data/Mt_Si.gpx', pack_weight=0);
+          assert r and r['kind'] == 'ascent', r and r.get('kind');
+          print('numpy', numpy.__version__, 'from', numpy.__file__.split('/app/')[-1], 'analyzer ok', r['kind'])"
+      - name: CDK synth (dev and prod, example settings)
+        working-directory: app/infra
+        env:
+          CLIMB_ENVIRONMENTS_FILE: environments.example.json
+        run: |
+          for e in dev prod; do
+            npx cdk synth -c environment="$e" --quiet -o "$RUNNER_TEMP/synth-$e"
+          done
+          for d in "$RUNNER_TEMP"/synth-dev/asset.*; do
+            if [[ -d "$d/climb_core" ]]; then echo "Lambda bundle asset hash: ${d##*/asset.}"; fi
+          done
+
+  rust:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: app/rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain from rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          cargo --version | tee /dev/stderr | grep -qF ' 1.100.1 '
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: cargo build --workspace --release
+      - run: cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
+      - run: cargo run -p climb-fixture-scan -- --root fixtures --report .tmp/fixture-scan.json
+
+  gitleaks:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install gitleaks (pinned release, checksum verified)
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_arm64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+      - name: Scan the full history
+        # Not verbose: findings would print commit authors' emails. On failure only rule, file, line and commit.
+        run: |
+          status=0
+          "$RUNNER_TEMP/gitleaks" git --redact --no-banner --exit-code 1 \
+            --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" . || status=$?
+          if [[ "$status" -ne 0 && -s "$RUNNER_TEMP/gitleaks.json" ]]; then
+            jq -r '.[] | "\(.RuleID)  \(.File):\(.StartLine)  \(.Commit[0:12])"' "$RUNNER_TEMP/gitleaks.json"
+          fi
+          exit "$status"

@@ -1,0 +1,113 @@
+# Release one environment with app/scripts/release.sh (deploy, publish, re-analysis wait, smoke checks).
+# Called only by release.yml on a push to main, never by a pull request. The job runs in the GitHub
+# environment of the same name: its secrets CLIMB_ENVIRONMENTS_JSON and AWS_ROLE_ARN, its branch policy
+# (main only) and, for prod, its required reviewer. AWS credentials come from GitHub's OIDC token, exchanged
+# for an hour of the environment's release role (app/infra/github-deploy-roles.yaml).
+# Actions logs of this repository are public: identifiers are masked (app/scripts/ci_mask.py) and the
+# scripts print less in CI mode (CLIMB_CI=1). README.md, "Continuous delivery (GitHub Actions)".
+name: deploy-environment
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: dev or prod
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: release ${{ inputs.environment }}
+    runs-on: ubuntu-24.04-arm
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+    concurrency:
+      group: climb-release-${{ inputs.environment }}
+      cancel-in-progress: false
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: bash
+    env:
+      ENV_NAME: ${{ inputs.environment }}
+      PYTHONDONTWRITEBYTECODE: "1"
+      CDK_DISABLE_CLI_TELEMETRY: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Python and CDK dependencies
+        run: |
+          python -m venv app/.venv
+          app/.venv/bin/pip install --disable-pip-version-check -r app/backend/requirements-dev.txt -r app/infra/requirements.txt
+          (cd app/infra && npm ci --no-audit --no-fund)
+
+      - name: Deployment settings
+        env:
+          ENVIRONMENTS_JSON: ${{ secrets.CLIMB_ENVIRONMENTS_JSON }}
+        run: |
+          if [[ -z "$ENVIRONMENTS_JSON" ]]; then
+            echo "::error::secret CLIMB_ENVIRONMENTS_JSON is not set for environment $ENV_NAME (README.md, \"Continuous delivery (GitHub Actions)\")"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$ENVIRONMENTS_JSON" > "$RUNNER_TEMP/climb-environments.json"
+          echo "CLIMB_ENVIRONMENTS_FILE=$RUNNER_TEMP/climb-environments.json" >> "$GITHUB_ENV"
+          CLIMB_ENVIRONMENTS_FILE="$RUNNER_TEMP/climb-environments.json" app/.venv/bin/python app/scripts/ci_mask.py "$ENV_NAME"
+
+      - name: AWS credentials (OIDC)
+        env:
+          ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [[ -z "$ROLE_ARN" ]]; then
+            echo "::error::secret AWS_ROLE_ARN is not set for environment $ENV_NAME (README.md, \"Continuous delivery (GitHub Actions)\")"
+            exit 1
+          fi
+          REGION="$(jq -r .region "$CLIMB_ENVIRONMENTS_FILE")"
+          TOKEN="$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+                     "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)"
+          echo "::add-mask::$TOKEN"
+          CREDS="$(aws sts assume-role-with-web-identity --region "$REGION" --role-arn "$ROLE_ARN" \
+                     --role-session-name "climb-$ENV_NAME-$GITHUB_RUN_ID" --web-identity-token "$TOKEN" \
+                     --duration-seconds 3600 --query Credentials --output json)"
+          KEY_ID="$(jq -r .AccessKeyId <<<"$CREDS")"
+          SECRET_KEY="$(jq -r .SecretAccessKey <<<"$CREDS")"
+          SESSION_TOKEN="$(jq -r .SessionToken <<<"$CREDS")"
+          echo "::add-mask::$KEY_ID"
+          echo "::add-mask::$SECRET_KEY"
+          echo "::add-mask::$SESSION_TOKEN"
+          # A named profile in temporary files, so the scripts run unchanged with --profile climb-ci.
+          # printf is a shell builtin: the keys never appear in a process's arguments.
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/aws"
+          printf '[profile climb-ci]\nregion = %s\n' "$REGION" > "$RUNNER_TEMP/aws/config"
+          printf '[climb-ci]\naws_access_key_id = %s\naws_secret_access_key = %s\naws_session_token = %s\n' \
+            "$KEY_ID" "$SECRET_KEY" "$SESSION_TOKEN" > "$RUNNER_TEMP/aws/credentials"
+          {
+            echo "AWS_CONFIG_FILE=$RUNNER_TEMP/aws/config"
+            echo "AWS_SHARED_CREDENTIALS_FILE=$RUNNER_TEMP/aws/credentials"
+          } >> "$GITHUB_ENV"
+
+      - name: Mask deployed identifiers
+        run: app/.venv/bin/python app/scripts/ci_mask.py "$ENV_NAME" --profile climb-ci
+
+      - name: Release
+        env:
+          CLIMB_CI: "1"
+        run: app/scripts/release.sh "$ENV_NAME" --profile climb-ci --yes
+
+      - name: Remove credentials
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/aws" "$RUNNER_TEMP/climb-environments.json"
