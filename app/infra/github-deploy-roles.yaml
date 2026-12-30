@@ -9,6 +9,17 @@ Parameters:
     Type: String
     Description: GitHub repository allowed to assume the roles, as owner/repo
     AllowedPattern: "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+  # GitHub's immutable OIDC subject names the owner and repository by name and numeric ID:
+  # repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:<env>. Read the IDs from the GitHub API
+  # (gh api repos/<owner>/<repo> --jq '.owner.id, .id').
+  GitHubOwnerId:
+    Type: String
+    Description: Numeric ID of the repository's owner (gh api repos/<owner>/<repo> --jq .owner.id)
+    AllowedPattern: "^[0-9]+$"
+  GitHubRepositoryId:
+    Type: String
+    Description: Numeric ID of the repository (gh api repos/<owner>/<repo> --jq .id)
+    AllowedPattern: "^[0-9]+$"
   CreateOidcProvider:
     Type: String
     Description: '"false" when the account already has the token.actions.githubusercontent.com provider'
@@ -67,7 +78,10 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:dev
+                token.actions.githubusercontent.com:sub: !Sub
+                  - repo:${Owner}@${GitHubOwnerId}/${Repo}@${GitHubRepositoryId}:environment:dev
+                  - Owner: !Select [0, !Split ["/", !Ref GitHubRepository]]
+                    Repo: !Select [1, !Split ["/", !Ref GitHubRepository]]
       Policies:
         - PolicyName: climb-release-dev
           PolicyDocument:
@@ -127,7 +141,10 @@ Resources:
             Condition:
               StringEquals:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
-                token.actions.githubusercontent.com:sub: !Sub repo:${GitHubRepository}:environment:prod
+                token.actions.githubusercontent.com:sub: !Sub
+                  - repo:${Owner}@${GitHubOwnerId}/${Repo}@${GitHubRepositoryId}:environment:prod
+                  - Owner: !Select [0, !Split ["/", !Ref GitHubRepository]]
+                    Repo: !Select [1, !Split ["/", !Ref GitHubRepository]]
       Policies:
         - PolicyName: climb-release-prod
           PolicyDocument:
