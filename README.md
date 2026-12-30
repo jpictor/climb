@@ -403,6 +403,16 @@ environment:
 
 Without `--yes`, the deploy and the publish each ask first, and CDK asks before IAM or security changes.
 
+On the maintainer's sites, a change is released by merging it to main: GitHub Actions runs `release.sh` for dev
+and then prod (see [Continuous delivery](#continuous-delivery-github-actions)). Run it by hand only for:
+
+- **Quick dev deploys** to test a fix: `app/scripts/release.sh dev --profile climb-deployer` from any branch
+  (about a minute). The next merge to main redeploys dev from main and overwrites it. An analyzer change
+  deployed this way re-analyzes every dev climb, and again when main is deployed.
+- **Emergency prod releases**, when the pipeline is broken or GitHub Actions is down:
+  `app/scripts/release.sh prod --profile climb-deployer`. Afterwards merge the same commit to main, so main
+  matches the live sites.
+
 Each climb records the analyzer build its results come from: the version plus a hash of `analyzer.py`
 (`climb_core/fingerprint.py`). Any change to the analyzer makes every climb outdated, whether or not the version
 was bumped. A deploy that changes the hash starts the re-analysis function once (`ReanalyzeOnDeploy` in
@@ -442,7 +452,8 @@ The workflows in `.github/workflows/` test every change and release main:
 A merge to main flows to dev and then to prod automatically: prod is released only after the dev release and
 the integration tests both pass, with no approval step, and nothing reaches prod if either fails. To see what a
 release would change first, run `cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>`
-locally; a local `release.sh` is still possible at any time.
+locally. Pull requests run the checks only. Quick dev deploys and emergency prod releases run `release.sh` by
+hand ([Releasing a change](#releasing-a-change)).
 
 Every job runs on GitHub's `ubuntu-24.04-arm` runners (free for public repositories). The checks run the
 analyzer from the built Lambda bundle with the runner's own Python, which proves the bundle's arm64 wheels work.
@@ -528,8 +539,14 @@ Credentials and prompts work the same either way.
 as above, and store your own two secrets in each. Until then, the dev job fails at "Deployment settings" with a
 pointer here.
 
-The local `app/scripts/release.sh <env> --profile <deployer>` still works unchanged and is the fallback when
-GitHub is down or a release needs a person at the keyboard.
+**What stays local.** The pipeline releases only the four app stacks of each environment. These run from the
+maintainer's Mac:
+
+- `release.sh` for quick dev deploys and emergency prod releases ([Releasing a change](#releasing-a-change)).
+- `ClimbGitHubDeployStack`, the pipeline's own access (the OIDC provider and the two release roles), changed only
+  with an admin profile as shown above. The release roles can't update it, so the pipeline can't widen its own
+  access.
+- The sysop scripts (`import_gpx.py`, `set_sign_in_keys.py`) and one-off checks.
 
 ## Social sign-in
 

@@ -298,28 +298,31 @@ IDs, account and live state are in the private ops notes.
 ## Operations
 
 `<deployer>` is a profile for the least-privilege `climb-deployer` role (`deployer-role.yaml`); `<admin>` is an
-admin profile, used only by the sysop scripts.
+admin profile, used only by the sysop scripts and for changes to `ClimbGitHubDeployStack`.
 
 | Task | How |
 | --- | --- |
 | Review a change | `cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>` (add `--method=template` for stacks that don't exist yet). Watch for replacements of the user pool, table or buckets |
-| Release | `app/scripts/release.sh <env> --profile <deployer> [--yes]`: deploy.sh, publish_web.sh, then `reanalysis_status.py --wait` until no climb is queued, then smoke checks (site, config.json, a public API route, 401 without a token). Exit 1: some climbs aren't on the new build; 2: the wait timed out |
-| Release (pipeline) | Merge to main: `release.yml` runs the checks, releases dev with `release.sh dev --yes`, runs `integration-tests (dev)` (`integration_tests.sh dev`: read-only, no credentials), then releases prod automatically if both passed; no approval. Credentials come from GitHub OIDC and the environment's release role; settings from the environment's secrets `CLIMB_ENVIRONMENTS_JSON` and `AWS_ROLE_ARN` (README "Continuous delivery"). The local release above stays the fallback |
+| Release | Merge to main (the normal path): `release.yml` runs the checks, releases dev with `release.sh dev --yes`, runs `integration-tests (dev)` (`integration_tests.sh dev`: read-only, no credentials), then releases prod automatically if both passed; no approval. Credentials come from GitHub OIDC and the environment's release role; settings from the environment's secrets `CLIMB_ENVIRONMENTS_JSON` and `AWS_ROLE_ARN` (README "Continuous delivery"). Pull requests run the checks only, with no AWS credentials |
+| Quick dev deploy | `app/scripts/release.sh dev --profile <deployer> [--yes]` from any branch on the maintainer's Mac, to test a fix (about a minute): deploy.sh, publish_web.sh, then `reanalysis_status.py --wait` until no climb is queued, then smoke checks (site, config.json, a public API route, 401 without a token). Exit 1: some climbs aren't on the new build; 2: the wait timed out. The next merge to main redeploys dev from main. An analyzer change deployed this way re-analyzes every dev climb, and again when main is deployed |
+| Manual prod release | `release.sh prod --profile <deployer>`, for emergencies only (pipeline broken, GitHub Actions down) and only when the maintainer asks. Afterwards merge the same commit to main, so main matches the live sites |
+| Pipeline access | `ClimbGitHubDeployStack` (`github-deploy-roles.yaml`: the OIDC provider and the two release roles) is changed only from the maintainer's Mac with `<admin>` (README "Continuous delivery"); the pipeline can't deploy it |
 | Deploy | `app/scripts/deploy.sh <env> --profile <deployer> [--yes]`. It builds the Lambda bundle and deploys all four stacks. `--yes` skips CDK's IAM approval |
 | Re-analysis progress | `app/.venv/bin/python app/scripts/reanalysis_status.py <env> --profile <deployer> [--wait]`: counts per state against the stack's `AnalyzerBuild`, through the CDK lookup role. Or the Sysop page |
 | Publish the site | `app/scripts/publish_web.sh <env> --profile <deployer> --yes`. It builds, writes `config.json` from the stack outputs, uploads and invalidates. Then `rm -rf app/frontend/dist` |
 | Add a sysop | Add the email to that environment's `sysops` in `environments.json` (the account must exist there already), deploy, then sign out and back in |
 | Import tracks | `app/.venv/bin/python app/scripts/import_gpx.py <env> --profile <admin> --email EMAIL FILES...`. It skips file names already in the account and doesn't bring labels |
-| Analyzer change | Edit `climb_core/analyzer.py` (bump `VERSION` and its docstring's change list for anything people would notice), check locally (`src/run_report.py`: 0 failing checks), then `release.sh dev`. The deploy re-analyzes every outdated climb in every account by itself; the release waits for it. Anything left (failed, stalled) shows on the Sysop page, which can re-run it |
+| Analyzer change | Edit `climb_core/analyzer.py` (bump `VERSION` and its docstring's change list for anything people would notice), check locally (`src/run_report.py`: 0 failing checks), optionally try it on dev with a quick dev deploy, then merge to main. Each deploy re-analyzes every outdated climb in every account by itself; the release waits for it. Anything left (failed, stalled) shows on the Sysop page, which can re-run it |
 | Master analysis | Static: `src/run_report.py` writes `report/master-analysis.txt`. Web: the owner's Report page downloads it (`GET /api/report/master`). Change `audit.LIMITATIONS` when the model changes |
 | Social sign-in | `set_sign_in_keys.py <env> --profile <admin> <providers>`, list them in `identityProviders`, deploy, publish (README "Social sign-in") |
 | Research | `research/climb-lab [--env dev\|prod\|local] login\|pull\|status\|terrain\|fitness\|crosscheck\|windows\|upload\|reprocess`. `crosscheck test-data/*.gpx` works without signing in. Prod sign-in needs `researchClient` |
 | Test sign-up end to end | Call Cognito's JSON API the way `cognito.ts` does, with an SES mailbox-simulator address (`success+<label>@simulator.amazonses.com`: no inbox, no effect on sending reputation). Confirm it with a 15-minute federation token limited to `AdminConfirmSignUp` and `AdminDeleteUser` on that pool, run the checks with the account's tokens, then delete it. It counts toward the cap while it exists |
 
 Merges to main flow to dev and then prod automatically, once dev's release and integration tests pass, so merge
-to main only what's ready for prod. The maintainer may still release locally with `release.sh`; deploy prod by
-hand only when the maintainer asks. Never change prod data or accounts without the maintainer's explicit
-confirmation.
+to main only what's ready for prod. Agents release by merging to main, not by running `release.sh prod`; a manual
+prod release is for emergencies only, when the maintainer asks. Sysop scripts (`import_gpx.py`,
+`set_sign_in_keys.py`) and one-off checks stay local. Never change prod data or accounts without the maintainer's
+explicit confirmation.
 
 ## Build and check
 
