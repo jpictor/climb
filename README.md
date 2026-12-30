@@ -428,7 +428,9 @@ Three workflows in `.github/workflows/` test every change and release main:
   no AWS credentials and no secrets, and don't need any. The workflows use `pull_request`, never
   `pull_request_target`.
 - `release.yml` runs on every push to main: the same checks, then `deploy-environment.yml` for dev, then for
-  prod.
+  prod. It passes the two environment secrets below to `deploy-environment.yml` by name: a reusable workflow
+  sees only the secrets its caller passes, environment secrets included, and gets an empty string for any
+  other.
 - `deploy-environment.yml` runs `app/scripts/release.sh <env> --yes`, the same steps as a local release: deploy,
   publish, the re-analysis wait and the smoke checks. Each job runs in the GitHub environment of the same name.
   One release per environment runs at a time, and a running one is never cancelled.
@@ -483,7 +485,9 @@ environment creates it without protection.
 - `prod`: deployment branches limited to `main`, and yourself as required reviewer.
 
 Each environment gets two secrets. Environment secrets only reach jobs in that environment; repository secrets
-would also reach pull requests from branches of the same repository, so none are used.
+would also reach pull requests from branches of the same repository, so none are used. `release.yml` names
+both secrets when it calls `deploy-environment.yml` (which declares them required), and the called job, running
+in its environment, receives that environment's values. Adding a secret means naming it in both files.
 
 - `CLIMB_ENVIRONMENTS_JSON`: `environments.json` with only that environment, on one line, so GitHub masks it whole:
   ```sh
