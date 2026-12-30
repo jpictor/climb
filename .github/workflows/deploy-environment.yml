@@ -1,6 +1,7 @@
 # Release one environment with app/scripts/release.sh (deploy, publish, re-analysis wait, smoke checks).
 # Called only by release.yml on a push to main, never by a pull request. The job runs in the GitHub
-# environment of the same name: its secrets CLIMB_ENVIRONMENTS_JSON and AWS_ROLE_ARN, its branch policy
+# environment of the same name: its secrets CLIMB_ENVIRONMENTS_JSON and AWS_ROLE_ARN (which release.yml
+# must pass by name), its branch policy
 # (main only) and, for prod, its required reviewer. AWS credentials come from GitHub's OIDC token, exchanged
 # for an hour of the environment's release role (app/infra/github-deploy-roles.yaml).
 # Actions logs of this repository are public: identifiers are masked (app/scripts/ci_mask.py) and the
@@ -13,6 +14,13 @@ on:
       environment:
         description: dev or prod
         type: string
+        required: true
+    # The caller must pass both by name; the job then receives the values stored in its environment.
+    # required only checks that they're passed: "Deployment settings" checks that they have values.
+    secrets:
+      CLIMB_ENVIRONMENTS_JSON:
+        required: true
+      AWS_ROLE_ARN:
         required: true
 
 permissions:

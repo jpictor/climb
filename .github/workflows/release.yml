@@ -19,6 +19,11 @@ jobs:
     uses: ./.github/workflows/deploy-environment.yml
     with:
       environment: dev
+    # A reusable workflow sees only the secrets its caller passes, environment secrets included. Passed by
+    # name, each resolves to the value stored in the called job's environment (there are no repository secrets).
+    secrets:
+      CLIMB_ENVIRONMENTS_JSON: ${{ secrets.CLIMB_ENVIRONMENTS_JSON }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
     permissions:
       contents: read
       id-token: write
@@ -28,6 +33,9 @@ jobs:
     uses: ./.github/workflows/deploy-environment.yml
     with:
       environment: prod
+    secrets:
+      CLIMB_ENVIRONMENTS_JSON: ${{ secrets.CLIMB_ENVIRONMENTS_JSON }}
+      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN }}
     permissions:
       contents: read
       id-token: write
