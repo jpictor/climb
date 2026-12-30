@@ -457,7 +457,7 @@ The workflows in `.github/workflows/` test every change and release main:
 
 A merge to main flows to dev and then to prod automatically: prod is released only after the dev release and
 the integration tests both pass, with no approval step, and nothing reaches prod if either fails. A
-documentation-only merge releases nothing. To see what a release would change first, run
+documentation-only merge runs the checks and releases nothing. To see what a release would change first, run
 `cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>` locally. Pull requests run the checks
 only. Quick dev deploys and emergency prod releases run `release.sh` by
 hand ([Releasing a change](#releasing-a-change)).
