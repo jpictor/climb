@@ -1,8 +1,8 @@
 # Release one environment with app/scripts/release.sh (deploy, publish, re-analysis wait, smoke checks).
 # Called only by release.yml on a push to main, never by a pull request. The job runs in the GitHub
 # environment of the same name: its secrets CLIMB_ENVIRONMENTS_JSON and AWS_ROLE_ARN (which release.yml
-# must pass by name), its branch policy
-# (main only) and, for prod, its required reviewer. AWS credentials come from GitHub's OIDC token, exchanged
+# must pass by name) and its branch policy
+# (main only). AWS credentials come from GitHub's OIDC token, exchanged
 # for an hour of the environment's release role (app/infra/github-deploy-roles.yaml).
 # Actions logs of this repository are public: identifiers are masked (app/scripts/ci_mask.py) and the
 # scripts print less in CI mode (CLIMB_CI=1). README.md, "Continuous delivery (GitHub Actions)".
@@ -22,6 +22,10 @@ on:
         required: true
       AWS_ROLE_ARN:
         required: true
+    outputs:
+      site_url:
+        description: The released site's public URL, for the integration tests
+        value: ${{ jobs.release.outputs.site_url }}
 
 permissions:
   contents: read
@@ -38,6 +42,8 @@ jobs:
       group: climb-release-${{ inputs.environment }}
       cancel-in-progress: false
     timeout-minutes: 55
+    outputs:
+      site_url: ${{ steps.settings.outputs.site_url }}
     defaults:
       run:
         shell: bash
@@ -63,6 +69,7 @@ jobs:
           (cd app/infra && npm ci --no-audit --no-fund)
 
       - name: Deployment settings
+        id: settings
         env:
           ENVIRONMENTS_JSON: ${{ secrets.CLIMB_ENVIRONMENTS_JSON }}
         run: |
@@ -73,6 +80,9 @@ jobs:
           umask 077
           printf '%s' "$ENVIRONMENTS_JSON" > "$RUNNER_TEMP/climb-environments.json"
           echo "CLIMB_ENVIRONMENTS_FILE=$RUNNER_TEMP/climb-environments.json" >> "$GITHUB_ENV"
+          # The site's domain is public (ci_mask.py never masks it).
+          DOMAIN="$(jq -r --arg e "$ENV_NAME" '.environments[$e].domain // empty' "$RUNNER_TEMP/climb-environments.json")"
+          echo "site_url=https://$DOMAIN" >> "$GITHUB_OUTPUT"
           CLIMB_ENVIRONMENTS_FILE="$RUNNER_TEMP/climb-environments.json" app/.venv/bin/python app/scripts/ci_mask.py "$ENV_NAME"
 
       - name: AWS credentials (OIDC)
