@@ -54,8 +54,8 @@ Resources:
   # - Shared, because CDK bootstraps one set of roles per account and region (qualifier hnb659fds):
   #   the deploy and file-publishing roles. The deploy role hands CloudFormation the bootstrap execution
   #   role, which has AdministratorAccess, so either role can deploy any stack in the account, the other
-  #   environment's included. Prod is guarded on GitHub: main only, a required reviewer, no credentials
-  #   for pull requests.
+  #   environment's included. Prod is guarded on GitHub: main only, released only after dev's release and
+  #   integration tests pass (no approval step), no credentials for pull requests.
   # - Shared and account-wide: the lookup role (ReadOnlyAccess), which reanalysis_status.py uses to count
   #   climbs. Through it either role can read the other environment's table and data bucket.
   # - No CloudWatch Logs access: release.sh doesn't read logs.

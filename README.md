@@ -440,7 +440,13 @@ The workflows in `.github/workflows/` test every change and release main:
 - `release.yml` runs on every push to main: the same checks, then `deploy-environment.yml` for dev, then the
   job `integration-tests (dev)`, then `deploy-environment.yml` for prod. It passes the two environment secrets
   below to `deploy-environment.yml` by name: a reusable workflow sees only the secrets its caller passes,
-  environment secrets included, and gets an empty string for any other.
+  environment secrets included, and gets an empty string for any other. A push that changes only
+  documentation (every changed file ends in `.md`) runs the checks and skips dev, the integration tests and
+  prod. The job `changes` decides this with `git diff --name-only` over the pushed range (`before` to the new
+  commit), alongside the checks. It's a job instead of `paths-ignore` on the trigger because `paths-ignore`
+  would skip the whole workflow, checks included. The job uses plain git, so no third-party action. A push it
+  can't judge (no previous commit, one missing after a force push, an empty diff) releases as usual, and any
+  non-markdown file, a workflow included, releases exactly as before.
 - `deploy-environment.yml` runs `app/scripts/release.sh <env> --yes`, the same steps as a local release: deploy,
   publish, the re-analysis wait and the smoke checks. Each job runs in the GitHub environment of the same name.
   One release per environment runs at a time, and a running one is never cancelled.
@@ -450,9 +456,10 @@ The workflows in `.github/workflows/` test every change and release main:
   tests still to come (TODO.md). Run it locally with `app/scripts/integration_tests.sh <env>`.
 
 A merge to main flows to dev and then to prod automatically: prod is released only after the dev release and
-the integration tests both pass, with no approval step, and nothing reaches prod if either fails. To see what a
-release would change first, run `cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>`
-locally. Pull requests run the checks only. Quick dev deploys and emergency prod releases run `release.sh` by
+the integration tests both pass, with no approval step, and nothing reaches prod if either fails. A
+documentation-only merge releases nothing. To see what a release would change first, run
+`cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>` locally. Pull requests run the checks
+only. Quick dev deploys and emergency prod releases run `release.sh` by
 hand ([Releasing a change](#releasing-a-change)).
 
 Every job runs on GitHub's `ubuntu-24.04-arm` runners (free for public repositories). The checks run the

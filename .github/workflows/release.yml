@@ -1,6 +1,7 @@
 # Every push to main: the checks, then a release to dev, then the integration tests against dev, then a
 # release to prod. Prod runs automatically, and only when the dev release and the integration tests passed.
-# Pull requests never run this workflow.
+# A push that changes only documentation (*.md files) runs the checks and skips both releases and the
+# integration tests (job "changes" below). Pull requests never run this workflow.
 # Actions logs of this repository are public. README.md, "Continuous delivery (GitHub Actions)".
 name: release
 
@@ -15,8 +16,47 @@ jobs:
   checks:
     uses: ./.github/workflows/checks.yml
 
+  # Decides whether this push releases: yes unless every file it changes ends in .md. A gate job rather than
+  # paths-ignore on the trigger, because paths-ignore would skip the whole workflow, checks included, and the
+  # checks must run on every push. Plain git on the pushed range, so no third-party action. Anything it can't
+  # tell (a new branch, a "before" commit missing after a force push, an empty diff) counts as a release.
+  changes:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Only documentation changed?
+        id: decide
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          release=true
+          if [[ "$BEFORE" =~ ^0+$ ]] || ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            echo "No usable previous commit for this push: releasing."
+          else
+            total=0 other=0
+            while IFS= read -r -d '' f; do
+              total=$((total + 1))
+              [[ "$f" == *.md ]] || other=$((other + 1))
+            done < <(git diff --name-only --no-renames -z "$BEFORE" "$AFTER")
+            echo "Files changed: $total, not markdown: $other"
+            if [[ "$total" -gt 0 && "$other" -eq 0 ]]; then
+              release=false
+              echo "Documentation only: dev, integration tests and prod are skipped."
+            fi
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  # dev runs only when "changes" says so; integration-tests and prod need dev, so they're skipped with it.
   dev:
-    needs: checks
+    needs: [checks, changes]
+    if: needs.changes.outputs.release == 'true'
     uses: ./.github/workflows/deploy-environment.yml
     with:
       environment: dev
