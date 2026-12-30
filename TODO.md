@@ -27,8 +27,8 @@ Gate after fixing: `cargo fmt --check`, `cargo clippy --workspace --all-targets 
 
 The GitHub release roles (`app/infra/github-deploy-roles.yaml`, README "Continuous delivery") are scoped to
 their environment where IAM allows, but they share the account's CDK bootstrap roles with each other and with
-`climb-deployer`. Today prod is protected from the dev side by GitHub settings (main only, a required reviewer,
-no credentials for pull requests), not by IAM.
+`climb-deployer`. Today prod is protected from the dev side by GitHub settings (main only, prod only after dev's
+release and integration tests pass, no credentials for pull requests), not by IAM.
 
 1. **A separate CDK bootstrap qualifier for prod**, so the dev release role can't assume the roles that deploy
    prod. This changes the four stacks' synthesizer and needs a bootstrap of its own.
@@ -38,6 +38,13 @@ no credentials for pull requests), not by IAM.
    prod's table and data bucket. Instead give each role `dynamodb:Scan` on its own table only, limited by IAM
    conditions to the attributes `reanalysis_status.py` reads, with a CI-only flag in the script that reads the
    table with the profile's own credentials.
+
+## Integration tests
+
+`app/scripts/integration_tests.sh` (job `integration-tests (dev)` in `release.yml`, which gates prod) is a
+placeholder: read-only smoke checks of the public dev site. Real end-to-end tests (sign-up, upload, analysis,
+report) go in its marked section. Tests that need credentials or write data need a design first: the job has no
+AWS credentials or secrets, and its log is public.
 
 ## Privacy controls before more users
 

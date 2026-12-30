@@ -24,7 +24,7 @@ LICENSE, NOTICE                     Apache-2.0 (canonical text, unmodified); NOT
 TODO.md                             open work items (e.g. the two unresolved Rust R0/R1 review findings)
 SECURITY.md                         security policy: private reporting through GitHub, testing rules for the live sites
 .github/workflows/                  GitHub Actions (README "Continuous delivery"): checks.yml (every PR, no AWS
-                                    access), release.yml (push to main: checks, then dev, then prod after approval),
+                                    access), release.yml (push to main: checks, dev, integration tests, then prod),
                                     deploy-environment.yml (one environment's release.sh, OIDC credentials)
 src/alpine_fitness_analyzer_v5.py   CLI entry point; re-exports climb_core.analyzer
                                     (python src/alpine_fitness_analyzer_v5.py test-data/*.gpx --pack-from-name)
@@ -81,7 +81,8 @@ app/infra/github-deploy-roles.yaml  the GitHub OIDC provider and the per-environ
 app/scripts/                        release.sh (deploy + publish + wait for the re-analysis + smoke checks),
                                     build_lambda.sh, deploy.sh, publish_web.sh, common.sh (shared helpers, CI mode),
                                     reanalysis_status.py (counts, read-only), import_gpx.py, set_sign_in_keys.py,
-                                    ci_mask.py (masks an environment's identifiers in Actions logs)
+                                    ci_mask.py (masks an environment's identifiers in Actions logs),
+                                    integration_tests.sh (read-only checks of a released site; gates prod in CI)
 app/rust/                           additive Rust 2024 migration workspace (exact Rust 1.100.1): versioned
                                     contracts, local weather decoding/inference, offline CLI and fixture scanner.
                                     R0/R1 is local-only and not deployed or connected to API routes. Rust is the
@@ -303,7 +304,7 @@ admin profile, used only by the sysop scripts.
 | --- | --- |
 | Review a change | `cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>` (add `--method=template` for stacks that don't exist yet). Watch for replacements of the user pool, table or buckets |
 | Release | `app/scripts/release.sh <env> --profile <deployer> [--yes]`: deploy.sh, publish_web.sh, then `reanalysis_status.py --wait` until no climb is queued, then smoke checks (site, config.json, a public API route, 401 without a token). Exit 1: some climbs aren't on the new build; 2: the wait timed out |
-| Release (pipeline) | Merge to main: `release.yml` runs the checks, releases dev with `release.sh dev --yes`, then waits for the `prod` environment's reviewer before prod. Credentials come from GitHub OIDC and the environment's release role; settings from the environment's secrets `CLIMB_ENVIRONMENTS_JSON` and `AWS_ROLE_ARN` (README "Continuous delivery"). The local release above stays the fallback |
+| Release (pipeline) | Merge to main: `release.yml` runs the checks, releases dev with `release.sh dev --yes`, runs `integration-tests (dev)` (`integration_tests.sh dev`: read-only, no credentials), then releases prod automatically if both passed; no approval. Credentials come from GitHub OIDC and the environment's release role; settings from the environment's secrets `CLIMB_ENVIRONMENTS_JSON` and `AWS_ROLE_ARN` (README "Continuous delivery"). The local release above stays the fallback |
 | Deploy | `app/scripts/deploy.sh <env> --profile <deployer> [--yes]`. It builds the Lambda bundle and deploys all four stacks. `--yes` skips CDK's IAM approval |
 | Re-analysis progress | `app/.venv/bin/python app/scripts/reanalysis_status.py <env> --profile <deployer> [--wait]`: counts per state against the stack's `AnalyzerBuild`, through the CDK lookup role. Or the Sysop page |
 | Publish the site | `app/scripts/publish_web.sh <env> --profile <deployer> --yes`. It builds, writes `config.json` from the stack outputs, uploads and invalidates. Then `rm -rf app/frontend/dist` |
@@ -315,8 +316,10 @@ admin profile, used only by the sysop scripts.
 | Research | `research/climb-lab [--env dev\|prod\|local] login\|pull\|status\|terrain\|fitness\|crosscheck\|windows\|upload\|reprocess`. `crosscheck test-data/*.gpx` works without signing in. Prod sign-in needs `researchClient` |
 | Test sign-up end to end | Call Cognito's JSON API the way `cognito.ts` does, with an SES mailbox-simulator address (`success+<label>@simulator.amazonses.com`: no inbox, no effect on sending reputation). Confirm it with a 15-minute federation token limited to `AdminConfirmSignUp` and `AdminDeleteUser` on that pool, run the checks with the account's tokens, then delete it. It counts toward the cap while it exists |
 
-Deploy dev once a change is verified there. Deploy prod only when the maintainer asks, after the change works on
-dev. Never change prod data or accounts without the maintainer's explicit confirmation.
+Merges to main flow to dev and then prod automatically, once dev's release and integration tests pass, so merge
+to main only what's ready for prod. The maintainer may still release locally with `release.sh`; deploy prod by
+hand only when the maintainer asks. Never change prod data or accounts without the maintainer's explicit
+confirmation.
 
 ## Build and check
 

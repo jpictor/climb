@@ -420,24 +420,29 @@ change, show those climbs as processing until they're done.
 
 ## Continuous delivery (GitHub Actions)
 
-Three workflows in `.github/workflows/` test every change and release main:
+The workflows in `.github/workflows/` test every change and release main:
 
 - `checks.yml` runs on every pull request, Dependabot's and forks' included: the frontend build, a Python syntax
   check, `src/run_report.py` over `test-data/` (0 failing checks), `build_lambda.sh` plus `cdk synth` for dev and
   prod with `environments.example.json`, the Rust gate, and a gitleaks scan of the whole history. These jobs get
   no AWS credentials and no secrets, and don't need any. The workflows use `pull_request`, never
   `pull_request_target`.
-- `release.yml` runs on every push to main: the same checks, then `deploy-environment.yml` for dev, then for
-  prod. It passes the two environment secrets below to `deploy-environment.yml` by name: a reusable workflow
-  sees only the secrets its caller passes, environment secrets included, and gets an empty string for any
-  other.
+- `release.yml` runs on every push to main: the same checks, then `deploy-environment.yml` for dev, then the
+  job `integration-tests (dev)`, then `deploy-environment.yml` for prod. It passes the two environment secrets
+  below to `deploy-environment.yml` by name: a reusable workflow sees only the secrets its caller passes,
+  environment secrets included, and gets an empty string for any other.
 - `deploy-environment.yml` runs `app/scripts/release.sh <env> --yes`, the same steps as a local release: deploy,
   publish, the re-analysis wait and the smoke checks. Each job runs in the GitHub environment of the same name.
   One release per environment runs at a time, and a running one is never cancelled.
+- `integration-tests (dev)` runs `app/scripts/integration_tests.sh dev` against the released dev site. It's
+  read-only and credential-free (no environment, no secrets, no AWS access): today it checks the site, its
+  `config.json`, a public API route and the 401 without a token, and it has a marked place for the end-to-end
+  tests still to come (TODO.md). Run it locally with `app/scripts/integration_tests.sh <env>`.
 
-Prod waits until the `prod` environment's required reviewer approves it in GitHub, after dev has released.
-Before approving, a reviewer can run `cd app/infra && npx cdk diff -c environment=prod --profile <deployer>`
-locally.
+A merge to main flows to dev and then to prod automatically: prod is released only after the dev release and
+the integration tests both pass, with no approval step, and nothing reaches prod if either fails. To see what a
+release would change first, run `cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>`
+locally; a local `release.sh` is still possible at any time.
 
 Every job runs on GitHub's `ubuntu-24.04-arm` runners (free for public repositories). The checks run the
 analyzer from the built Lambda bundle with the runner's own Python, which proves the bundle's arm64 wheels work.
@@ -481,14 +486,16 @@ tokens (check with `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`)
 - **No CloudWatch Logs access:** a release doesn't read logs.
 
 What keeps prod safe from the dev side is on GitHub: both environments accept deployments from main only, prod
-needs its reviewer, and pull requests never get credentials. TODO.md lists the IAM hardening that would close
+runs only after dev's release and integration tests pass, and pull requests never get credentials. There's no
+approval step, so whoever can push to main can release prod. TODO.md lists the IAM hardening that would close
 the gaps.
 
 **GitHub settings.** Create the environments before the first push to main: a workflow that names a missing
 environment creates it without protection.
 
 - `dev`: deployment branches limited to `main`.
-- `prod`: deployment branches limited to `main`, and yourself as required reviewer.
+- `prod`: deployment branches limited to `main`, no required reviewer (prod waits for dev's integration tests
+  instead).
 
 Each environment gets two secrets. Environment secrets only reach jobs in that environment; repository secrets
 would also reach pull requests from branches of the same repository, so none are used. `release.yml` names

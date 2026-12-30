@@ -1,5 +1,6 @@
-# Every push to main: the checks, then a release to dev, then a release to prod once the prod
-# environment's required reviewer approves it in GitHub. Pull requests never run this workflow.
+# Every push to main: the checks, then a release to dev, then the integration tests against dev, then a
+# release to prod. Prod runs automatically, and only when the dev release and the integration tests passed.
+# Pull requests never run this workflow.
 # Actions logs of this repository are public. README.md, "Continuous delivery (GitHub Actions)".
 name: release
 
@@ -28,8 +29,26 @@ jobs:
       contents: read
       id-token: write
 
-  prod:
+  # Read-only checks of the released dev site: no environment, no secrets, no AWS credentials.
+  # Prod is released only if they pass.
+  integration-tests:
+    name: integration-tests (dev)
     needs: dev
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Integration tests
+        env:
+          SITE_URL: ${{ needs.dev.outputs.site_url }}
+        run: app/scripts/integration_tests.sh dev --site "$SITE_URL"
+
+  prod:
+    needs: [dev, integration-tests]
     uses: ./.github/workflows/deploy-environment.yml
     with:
       environment: prod
