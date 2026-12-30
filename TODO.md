@@ -39,11 +39,14 @@ release and integration tests pass, no credentials for pull requests), not by IA
    conditions to the attributes `reanalysis_status.py` reads, with a CI-only flag in the script that reads the
    table with the profile's own credentials.
 
+A comment above `DevRole` in `github-deploy-roles.yaml` still says prod is guarded by a required reviewer. Fix it
+with the next change to that file; a comment-only edit needs no stack update.
+
 ## Integration tests
 
 `app/scripts/integration_tests.sh` (job `integration-tests (dev)` in `release.yml`, which gates prod) is a
-placeholder: read-only smoke checks of the public dev site. Real end-to-end tests (sign-up, upload, analysis,
-report) go in its marked section. Tests that need credentials or write data need a design first: the job has no
+placeholder: read-only smoke checks of the public dev site. Replace it with real end-to-end tests (sign-up, upload,
+analysis, report) in its marked section; they'll block prod the same way. Tests that need credentials or write data need a design first: the job has no
 AWS credentials or secrets, and its log is public.
 
 ## Privacy controls before more users
@@ -51,8 +54,6 @@ AWS credentials or secrets, and its log is public.
 The site stores GPS tracks, heart rate, body weight and birth year. Heart rate may count as health data under laws
 such as Washington's My Health My Data Act, which has consent and deletion rules; get that checked before the site
 opens to more users.
-
-The privacy contact on the privacy page, privacy@pictorlabs.com, receives mail (since 2026-12-24).
 
 1. **Privacy zones:** hide the part of a public track near a chosen location (home), on the map and in exported data.
 2. **Per-climb visibility:** today a profile is all public or all private.
