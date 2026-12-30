@@ -212,3 +212,63 @@ fn exact_raster_byte_count_and_physical_bounds_are_required() {
         SnodasError::ImplausibleValue
     );
 }
+
+fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+#[test]
+fn provider_text_headers_with_float_mask_and_start_fields_decode() {
+    let header = "Format version: NOHRSC GIS/RS raster file v1.1\nDescription: Modeled snow layer thickness, total of snow layers\nData units: Meters / 1000.000000\nNo data value: -9999.00000000000\nNumber of columns: 3      \nNumber of rows: 2      \nX-axis resolution: 0.00833333333333300\nY-axis resolution: 0.00833333333333300\nMinimum x-axis coordinate: -124.733333333328\nMaximum y-axis coordinate: 52.8749999999979\nStart year: 2026\nStart month: 1 \nStart day: 15\nStart hour: 6 \nStart minute: 0 \n";
+    let mut raster = GzEncoder::new(Vec::new(), Compression::default());
+    for value in [0_i16, 1000, -9999, 2500, 1, 999] {
+        raster.write_all(&value.to_be_bytes()).unwrap();
+    }
+    let raster = raster.finish().unwrap();
+    let mut output = Vec::new();
+    {
+        let mut builder = tar::Builder::new(&mut output);
+        append(
+            &mut builder,
+            "us_ssmv11034tS__T0001TTNATS2026011505HP001.txt.gz",
+            &gzip(b"Number of rows: 9\n"),
+        );
+        append(
+            &mut builder,
+            "us_ssmv11036tS__T0001TTNATS2026011505HP001.txt.gz",
+            &gzip(header.as_bytes()),
+        );
+        append(
+            &mut builder,
+            "us_ssmv11036tS__T0001TTNATS2026011505HP001.dat.gz",
+            &raster,
+        );
+        builder.finish().unwrap();
+    }
+    let decoded = synthetic_decoder(2, 3).decode(Cursor::new(output)).unwrap();
+    assert_eq!(decoded.header.valid_at.as_str(), "2026-01-15T06:00:00Z");
+    assert_eq!(decoded.header.no_data, -9999);
+    assert_eq!(decoded.cell(0, 1).unwrap(), Some(1.0));
+    assert_eq!(decoded.cell(0, 2).unwrap(), None);
+    assert_eq!(
+        decoded.header.metadata["minimum_x_axis_coordinate"],
+        "-124.733333333328"
+    );
+    for (field, value) in [("Start hour", "12"), ("No data value", "-9999.5")] {
+        let broken = header
+            .lines()
+            .map(|line| {
+                if line.starts_with(field) {
+                    format!("{field}: {value}")
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let bytes = archive(&broken, &[0, 0, 0, 0, 0, 0]);
+        assert!(synthetic_decoder(2, 3).decode(Cursor::new(bytes)).is_err());
+    }
+}

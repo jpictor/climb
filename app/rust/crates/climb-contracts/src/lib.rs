@@ -9,6 +9,7 @@ pub mod error;
 pub mod redaction;
 pub mod time;
 pub mod weather;
+pub mod weather_item;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use std::fmt;

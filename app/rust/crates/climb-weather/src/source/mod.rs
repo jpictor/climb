@@ -5,5 +5,6 @@ pub mod plan;
 pub mod snodas;
 
 pub use plan::{
-    AcquisitionPlan, PlanError, PlannedObject, SourceMethod, SourceRange, plan_acquisition,
+    ALLOWED_HOSTS, AcquisitionPlan, PlanError, PlannedObject, SourceMethod, SourceRange,
+    daily_requests, plan_acquisition, requests_for_window,
 };

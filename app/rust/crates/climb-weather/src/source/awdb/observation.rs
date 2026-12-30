@@ -158,6 +158,16 @@ struct Candidate {
 
 impl AwdbChunkParser {
     pub fn parse(bytes: &[u8]) -> Result<AwdbChunk, AwdbError> {
+        Self::parse_with_timezones(bytes, |_| None)
+    }
+
+    /// Parses a chunk whose stations may omit `dataTimeZone` (the provider's data endpoint
+    /// does): `timezone` supplies it, normally from the station catalog. A station with no
+    /// time zone from either place is left out.
+    pub fn parse_with_timezones(
+        bytes: &[u8],
+        timezone: impl Fn(&str) -> Option<ProviderTimeZone>,
+    ) -> Result<AwdbChunk, AwdbError> {
         if bytes.is_empty() || bytes.len() > MAX_CHUNK_BYTES {
             return Err(AwdbError::SizeLimit);
         }
@@ -165,7 +175,7 @@ impl AwdbChunkParser {
         let candidates = if root.get("observations").is_some() {
             parse_synthetic(root)?
         } else {
-            parse_provider(root)?
+            parse_provider(root, &timezone)?
         };
         if candidates.len() > MAX_OBSERVATIONS {
             return Err(AwdbError::SizeLimit);
@@ -257,7 +267,10 @@ fn parse_synthetic(root: Value) -> Result<Vec<Candidate>, AwdbError> {
         .collect()
 }
 
-fn parse_provider(root: Value) -> Result<Vec<Candidate>, AwdbError> {
+fn parse_provider(
+    root: Value,
+    fallback_timezone: &dyn Fn(&str) -> Option<ProviderTimeZone>,
+) -> Result<Vec<Candidate>, AwdbError> {
     let stations = root.as_array().ok_or(AwdbError::InvalidJson)?;
     let mut candidates = Vec::new();
     for station in stations {
@@ -269,11 +282,13 @@ fn parse_provider(root: Value) -> Result<Vec<Candidate>, AwdbError> {
         if station_id.is_empty() || !station_id.is_ascii() {
             return Err(AwdbError::InvalidStation);
         }
-        let timezone = provider_timezone(
-            object
-                .get("dataTimeZone")
-                .ok_or(AwdbError::InvalidTimeZone)?,
-        )?;
+        let timezone = match object.get("dataTimeZone") {
+            Some(value) => provider_timezone(value)?,
+            None => match fallback_timezone(station_id) {
+                Some(timezone) => timezone,
+                None => continue,
+            },
+        };
         if let Some(series) = object
             .get("data")
             .or_else(|| object.get("stationData"))
@@ -332,7 +347,14 @@ fn parse_provider_series(
             .or_else(|| value.get("dateTime"))
             .and_then(Value::as_str)
             .ok_or(AwdbError::InvalidTime)?;
-        let qc = provider_flags(value.get("flags").or_else(|| value.get("flag")));
+        // `qcFlag` is the provider's data-quality flag (V valid); `qaFlag` only records how far
+        // a value has been reviewed, so it does not decide validity.
+        let qc = provider_flags(
+            value
+                .get("flags")
+                .or_else(|| value.get("flag"))
+                .or_else(|| value.get("qcFlag")),
+        );
         candidates.push(Candidate {
             station_id: station_id.to_owned(),
             timezone: timezone.clone(),

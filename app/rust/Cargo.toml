@@ -3,6 +3,7 @@ members = [
     "crates/climb-contracts",
     "crates/climb-weather",
     "crates/climb-weather-cli",
+    "crates/climb-weather-lambda",
     "crates/climb-fixture-scan",
 ]
 resolver = "3"
@@ -14,17 +15,25 @@ license = "Apache-2.0"
 publish = false
 
 [workspace.dependencies]
+aws-config = { version = "=1.15.1", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
+aws-sdk-dynamodb = { version = "=1.146.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
+aws-sdk-s3 = { version = "=1.168.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
+aws_lambda_events = { version = "=1.2.2", default-features = false, features = ["sqs"] }
 chrono = { version = "=0.4.42", default-features = false, features = ["std"] }
 chrono-tz = "=0.10.4"
 flate2 = { version = "=1.1.5", default-features = false, features = ["rust_backend"] }
 grib = { version = "=0.21.0", default-features = false, features = ["jpeg2000-unpack-with-hayro", "time-calculation"] }
+lambda_runtime = "=1.5.1"
+reqwest = { version = "=0.13.6", default-features = false, features = ["rustls"] }
 rustix = { version = "=1.1.6", features = ["fs"] }
-serde = { version = "=1.0.228", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.145"
 sha2 = "=0.10.9"
 tar = "=0.4.46"
 thiserror = "=2.0.17"
 time = { version = "=0.3.47", features = ["formatting", "parsing"] }
+tokio = { version = "=1.55.1", features = ["macros", "rt-multi-thread"] }
+tracing-subscriber = { version = "=0.3.24", default-features = false, features = ["fmt", "json", "std"] }
 
 [profile.release]
 codegen-units = 1

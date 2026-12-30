@@ -180,6 +180,8 @@ pub struct DynamoProfileSettingsItem {
 
 fn valid_subject(subject: &str) -> bool {
     !subject.is_empty()
+        && subject != "."
+        && subject != ".."
         && subject.len() <= 128
         && !subject.contains('/')
         && subject.bytes().all(|byte| {
@@ -303,4 +305,86 @@ pub struct DerivedLabels {
 pub struct StoredLabels {
     pub input: LabelsInput,
     pub derived: DerivedLabels,
+}
+
+/// Owner and private weather snapshot keys in the data bucket for one climb and weather build:
+/// `weather-context/<sub>/<id>/<build>.owner.json` and `.private.json`.
+pub fn weather_context_keys(
+    subject: &str,
+    climb_id: &str,
+    weather_build: &str,
+) -> Result<(String, String), ContractError> {
+    if valid_subject(subject) && valid_climb_id(climb_id) && valid_weather_build(weather_build) {
+        let base = format!("weather-context/{subject}/{climb_id}/{weather_build}");
+        Ok((format!("{base}.owner.json"), format!("{base}.private.json")))
+    } else {
+        Err(ContractError::InvalidStorageKey)
+    }
+}
+
+/// A weather build names objects, so it is a short token: ASCII letters, digits and `+ - . _`.
+pub fn valid_weather_build(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value != "."
+        && value != ".."
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'-' | b'.' | b'_'))
+}
+
+/// The snapshot a climb already has when enrichment is queued again. The enrichment function
+/// cannot read the table, so the queue message carries what it needs to keep that snapshot
+/// readable on failure (state STALE) and to delete it once a newer build replaces it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreviousWeather {
+    pub weather_build: String,
+    pub generated_at: crate::time::UtcInstant,
+    pub summary: crate::weather_item::WeatherSummary,
+}
+
+/// One message on the enrichment queue: `{"version":1,"user":<sub>,"climb_id":<16 hex>}` plus an
+/// optional `"previous"`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct WeatherEnrichJob {
+    pub version: Version1,
+    pub user: String,
+    pub climb_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous: Option<PreviousWeather>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawWeatherEnrichJob {
+    version: Version1,
+    user: String,
+    climb_id: String,
+    #[serde(default)]
+    previous: Option<PreviousWeather>,
+}
+
+impl<'de> Deserialize<'de> for WeatherEnrichJob {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = RawWeatherEnrichJob::deserialize(deserializer)?;
+        if !valid_subject(&raw.user)
+            || !valid_climb_id(&raw.climb_id)
+            || raw
+                .previous
+                .as_ref()
+                .is_some_and(|previous| !valid_weather_build(&previous.weather_build))
+        {
+            return Err(serde::de::Error::custom("invalid weather enrichment job"));
+        }
+        Ok(Self {
+            version: raw.version,
+            user: raw.user,
+            climb_id: raw.climb_id,
+            previous: raw.previous,
+        })
+    }
 }

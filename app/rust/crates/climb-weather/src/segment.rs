@@ -50,8 +50,11 @@ pub fn merge_short_excursions<T: Clone + Eq>(samples: &mut [BandSample<T>]) {
         let previous = &samples[index - 1];
         let current = &samples[index];
         let next = &samples[index + 1];
-        let duration = current.end_epoch_s - current.start_epoch_s;
-        if duration < MAX_DISPLAY_EXCURSION_SECONDS
+        let short = current
+            .end_epoch_s
+            .checked_sub(current.start_epoch_s)
+            .is_some_and(|duration| duration < MAX_DISPLAY_EXCURSION_SECONDS);
+        if short
             && previous.band.is_some()
             && previous.band == next.band
             && current.band != previous.band
@@ -89,7 +92,10 @@ pub fn stabilize_snow_samples(samples: &mut [BandSample<SnowGround>]) {
         let previous = &samples[index - 1];
         let current = &samples[index];
         let next = &samples[index + 1];
-        let short_time = current.end_epoch_s - current.start_epoch_s < MAX_SNOW_ISLAND_SECONDS;
+        let short_time = current
+            .end_epoch_s
+            .checked_sub(current.start_epoch_s)
+            .is_some_and(|duration| duration < MAX_SNOW_ISLAND_SECONDS);
         let short_distance =
             current.end_distance_m - current.start_distance_m < MAX_SNOW_ISLAND_DISTANCE_M;
         let replacement = previous.band;

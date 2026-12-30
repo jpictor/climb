@@ -1,28 +1,5 @@
 # TODO
 
-## Rust weather core (R0/R1), open review findings
-
-The R0/R1 slice in `app/rust/` passed ten fix-and-review rounds but is not approved. The last independent
-review left these two findings; the review itself is in the maintainer's private archive
-(`climb-private/agents-archive/rust-weather-core-assets/reviews/independent-review.txt`). Both are about
-rejecting malformed input safely; neither affects real GPX tracks. Fix both before Stage R2 (deploying the
-weather Lambdas to dev).
-
-1. **Dot-only subjects in storage keys.** `valid_subject` in `app/rust/crates/climb-contracts/src/compat.rs`
-   accepts a subject of exactly `.` or `..`, so `raw_key` and `result_key` build keys like `raw/../<id>.gpx`, and
-   `ReprocessEvent` accepts the same subject. S3 stores these as literal names, but a filesystem store could read
-   them as parent-directory traversal. Reject `.` and `..`, and add tests for raw, result and reprocess keys.
-
-2. **Epoch arithmetic overflow.** The segment input accepts any `i64` epoch and only checks that start is before
-   end. An interval from `i64::MIN` to `i64::MAX` passes, then overflows the midpoint, duration, gap,
-   interpolation and age calculations (`engine.rs`, `alignment.rs`, `segment.rs`): a panic in debug builds,
-   silent wrapping in release builds. Validate the representable range, use checked arithmetic, return a
-   structured error (`invalid_segment_input` or `segment_failed`), and test both `i64` extremes in debug and
-   release modes.
-
-Gate after fixing: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-`cargo test --workspace`, release build, aarch64 check, the fixture scan, then an independent re-review.
-
 ## Pipeline IAM hardening
 
 The GitHub release roles (`app/infra/github-deploy-roles.yaml`, README "Continuous delivery") are scoped to

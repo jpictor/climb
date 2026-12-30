@@ -1,11 +1,42 @@
-use climb_contracts::acquisition::{
-    AcquisitionRequest, FixedRegion, Product, Provider, SourceVersion, Variable,
+use climb_contracts::{
+    Version1,
+    acquisition::{
+        AcquisitionRequest, FixedRegion, Product, Provider, SourceVersion, Variable,
+        validate_window,
+    },
+    time::{CalendarDate, Hour},
 };
 use thiserror::Error;
+use time::{Date, Duration, OffsetDateTime};
 
-const NOHRSC_HOST: &str = "noaadata.apps.nsidc.org";
-const AWDB_HOST: &str = "wcc.sc.egov.usda.gov";
-const HRRR_HOST: &str = "noaa-hrrr-bdp-pds.s3.amazonaws.com";
+pub const NOHRSC_HOST: &str = "noaadata.apps.nsidc.org";
+pub const AWDB_HOST: &str = "wcc.sc.egov.usda.gov";
+pub const HRRR_HOST: &str = "noaa-hrrr-bdp-pds.s3.amazonaws.com";
+
+/// Every host the acquisition function may contact.
+pub const ALLOWED_HOSTS: [&str; 3] = [NOHRSC_HOST, AWDB_HOST, HRRR_HOST];
+
+/// HRRR fields read for every valid hour, in planning order (f01 of the run one hour earlier).
+pub const HRRR_HOURLY_VARIABLES: [Variable; 9] = [
+    Variable::Temperature2m,
+    Variable::WindU10m,
+    Variable::WindV10m,
+    Variable::Precipitation1h,
+    Variable::CategoricalRain,
+    Variable::CategoricalSnow,
+    Variable::CategoricalIcePellets,
+    Variable::CategoricalFreezingRain,
+    Variable::SnowDepth,
+];
+
+/// HRRR hours read on each side of a window.
+pub const HRRR_MARGIN_SECONDS: i64 = 3_600;
+
+/// SNODAS daily fields are valid at 06:00 UTC.
+pub const SNODAS_VALID_OFFSET_SECONDS: i64 = 6 * 3_600;
+
+/// AWDB days are requested by station-local standard date; Pacific standard time is UTC-8.
+pub const AWDB_LOCAL_OFFSET_SECONDS: i64 = 8 * 3_600;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SourceMethod {
@@ -43,6 +74,8 @@ pub enum PlanError {
     HrrrVariableMissing,
     #[error("HRRR message range is invalid")]
     InvalidHrrrRange,
+    #[error("time window is invalid")]
+    InvalidWindow,
 }
 
 pub fn plan_acquisition(request: &AcquisitionRequest) -> Result<AcquisitionPlan, PlanError> {
@@ -88,7 +121,9 @@ pub fn plan_acquisition(request: &AcquisitionRequest) -> Result<AcquisitionPlan,
         ) => vec![PlannedObject {
             method: SourceMethod::Get,
             host: AWDB_HOST,
-            path_and_query: "/awdbRestApi/services/v1/stations?stationTriplets=%2A%3AWA%3ASNTL%2C%2A%3AOR%3ASNTL%2C%2A%3AID%3ASNTL&activeOnly=true&returnStationElements=true".to_owned(),
+            // The provider refuses the full element list for three states; asking only for the
+            // four hourly elements keeps the response small and accepted.
+            path_and_query: "/awdbRestApi/services/v1/stations?stationTriplets=%2A%3AWA%3ASNTL%2C%2A%3AOR%3ASNTL%2C%2A%3AID%3ASNTL&activeOnly=true&returnStationElements=true&elements=TOBS%2CPREC%2CSNWD%2CWTEQ&durations=HOURLY".to_owned(),
             range: None,
             complete_fixed_region: FixedRegion::PnwV1,
         }],
@@ -106,7 +141,7 @@ pub fn plan_acquisition(request: &AcquisitionRequest) -> Result<AcquisitionPlan,
                 method: SourceMethod::Get,
                 host: AWDB_HOST,
                 path_and_query: format!(
-                    "/awdbRestApi/services/v1/data?stationTriplets=%2A%3A{state}%3ASNTL&elements=TOBS%2CPREC%2CSNWD%2CWTEQ&duration=HOURLY&beginDate={date}&endDate={date}&periodRef=END&returnFlags=true"
+                    "/awdbRestApi/services/v1/data?stationTriplets=%2A%3A{state}%3ASNTL&elements=TOBS%2CPREC%2CSNWD%2CWTEQ&duration=HOURLY&beginDate={date}%2000%3A00&endDate={date}%2023%3A59&periodRef=END&returnFlags=true"
                 ),
                 range: None,
                 complete_fixed_region: FixedRegion::PnwV1,
@@ -237,4 +272,177 @@ fn month_name(month: &str) -> Option<&'static str> {
         "12" => "Dec",
         _ => return None,
     })
+}
+
+/// The full-region requests a climb's time window needs, in a fixed order without duplicates:
+/// for every valid hour from floor(start - 1 h) to ceil(end + 1 h), the nine HRRR fields of the
+/// f01 forecast from the run one hour earlier (surface height once, after the first run's
+/// fields); SNODAS snow depth for every UTC date d whose 06:00Z field covers part of the window,
+/// utc_date(start - 6 h) through utc_date(end - 6 h); and the AWDB station catalog plus the three
+/// state chunks for utc_date(start - 8 h) through utc_date(end). Only times are used.
+pub fn requests_for_window(
+    start_epoch_s: i64,
+    end_epoch_s: i64,
+) -> Result<Vec<AcquisitionRequest>, PlanError> {
+    validate_window(start_epoch_s, end_epoch_s).map_err(|_| PlanError::InvalidWindow)?;
+    let mut requests = Vec::new();
+    let first_valid = (start_epoch_s - HRRR_MARGIN_SECONDS).div_euclid(3_600) * 3_600;
+    let last_valid = ceil_hour(end_epoch_s + HRRR_MARGIN_SECONDS);
+    let mut valid = first_valid;
+    while valid <= last_valid {
+        let run = valid - 3_600;
+        let (date, hour) = date_hour(run)?;
+        for variable in HRRR_HOURLY_VARIABLES {
+            push_unique(&mut requests, hrrr_request(&date, hour, variable));
+        }
+        if valid == first_valid {
+            push_unique(
+                &mut requests,
+                hrrr_request(&date, hour, Variable::SurfaceHeight),
+            );
+        }
+        valid += 3_600;
+    }
+    for date in dates(
+        start_epoch_s - SNODAS_VALID_OFFSET_SECONDS,
+        end_epoch_s - SNODAS_VALID_OFFSET_SECONDS,
+    )? {
+        push_unique(&mut requests, snodas_request(&date));
+    }
+    for date in dates(start_epoch_s - AWDB_LOCAL_OFFSET_SECONDS, end_epoch_s)? {
+        for request in awdb_requests(&date) {
+            push_unique(&mut requests, request);
+        }
+    }
+    Ok(requests)
+}
+
+/// The daily scheduled ingestion: SNODAS for `today` and AWDB (catalog and three chunks) for
+/// the day before. HRRR is never fetched on a schedule.
+pub fn daily_requests(today: &CalendarDate) -> Result<Vec<AcquisitionRequest>, PlanError> {
+    let date = parse_date(today)?;
+    let yesterday = date.previous_day().ok_or(PlanError::InvalidWindow)?;
+    let yesterday = calendar_date(yesterday)?;
+    let mut requests = vec![snodas_request(today)];
+    requests.extend(awdb_requests(&yesterday));
+    Ok(requests)
+}
+
+/// The UTC calendar date of an epoch second.
+pub fn utc_date(epoch_s: i64) -> Result<CalendarDate, PlanError> {
+    Ok(date_hour(epoch_s)?.0)
+}
+
+fn ceil_hour(epoch_s: i64) -> i64 {
+    let floor = epoch_s.div_euclid(3_600) * 3_600;
+    if floor == epoch_s {
+        floor
+    } else {
+        floor + 3_600
+    }
+}
+
+fn date_hour(epoch_s: i64) -> Result<(CalendarDate, Hour), PlanError> {
+    let instant =
+        OffsetDateTime::from_unix_timestamp(epoch_s).map_err(|_| PlanError::InvalidWindow)?;
+    let date = calendar_date(instant.date())?;
+    let hour = Hour::new(instant.hour()).map_err(|_| PlanError::InvalidWindow)?;
+    Ok((date, hour))
+}
+
+fn calendar_date(date: Date) -> Result<CalendarDate, PlanError> {
+    CalendarDate::parse(format!(
+        "{:04}-{:02}-{:02}",
+        date.year(),
+        u8::from(date.month()),
+        date.day()
+    ))
+    .map_err(|_| PlanError::InvalidWindow)
+}
+
+fn parse_date(date: &CalendarDate) -> Result<Date, PlanError> {
+    let text = date.as_str();
+    let year = text[0..4]
+        .parse::<i32>()
+        .map_err(|_| PlanError::InvalidWindow)?;
+    let month = text[5..7]
+        .parse::<u8>()
+        .map_err(|_| PlanError::InvalidWindow)?;
+    let day = text[8..10]
+        .parse::<u8>()
+        .map_err(|_| PlanError::InvalidWindow)?;
+    let month = time::Month::try_from(month).map_err(|_| PlanError::InvalidWindow)?;
+    Date::from_calendar_date(year, month, day).map_err(|_| PlanError::InvalidWindow)
+}
+
+fn dates(start_epoch_s: i64, end_epoch_s: i64) -> Result<Vec<CalendarDate>, PlanError> {
+    let first = OffsetDateTime::from_unix_timestamp(start_epoch_s)
+        .map_err(|_| PlanError::InvalidWindow)?
+        .date();
+    let last = OffsetDateTime::from_unix_timestamp(end_epoch_s)
+        .map_err(|_| PlanError::InvalidWindow)?
+        .date();
+    let mut output = Vec::new();
+    let mut date = first;
+    while date <= last {
+        output.push(calendar_date(date)?);
+        date = date
+            .checked_add(Duration::days(1))
+            .ok_or(PlanError::InvalidWindow)?;
+    }
+    Ok(output)
+}
+
+fn push_unique(requests: &mut Vec<AcquisitionRequest>, request: AcquisitionRequest) {
+    if !requests.contains(&request) {
+        requests.push(request);
+    }
+}
+
+fn hrrr_request(date: &CalendarDate, hour: Hour, variable: Variable) -> AcquisitionRequest {
+    AcquisitionRequest {
+        version: Version1,
+        provider: Provider::Noaa,
+        product: Product::Hrrr,
+        source_version: SourceVersion::HrrrV1,
+        date: date.clone(),
+        hour: Some(hour),
+        variable,
+        fixed_region: FixedRegion::Conus,
+        chunk: None,
+    }
+}
+
+fn snodas_request(date: &CalendarDate) -> AcquisitionRequest {
+    AcquisitionRequest {
+        version: Version1,
+        provider: Provider::Nohrsc,
+        product: Product::Snodas,
+        source_version: SourceVersion::G02158V1,
+        date: date.clone(),
+        hour: None,
+        variable: Variable::SnowDepth,
+        fixed_region: FixedRegion::Conus,
+        chunk: None,
+    }
+}
+
+fn awdb_requests(date: &CalendarDate) -> Vec<AcquisitionRequest> {
+    let request = |variable, chunk| AcquisitionRequest {
+        version: Version1,
+        provider: Provider::Nrcs,
+        product: Product::Awdb,
+        source_version: SourceVersion::AwdbV1,
+        date: date.clone(),
+        hour: None,
+        variable,
+        fixed_region: FixedRegion::PnwV1,
+        chunk,
+    };
+    vec![
+        request(Variable::StationCatalog, None),
+        request(Variable::StationObservations, Some(1)),
+        request(Variable::StationObservations, Some(2)),
+        request(Variable::StationObservations, Some(3)),
+    ]
 }

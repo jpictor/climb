@@ -10,6 +10,9 @@ pub struct AwdbStation {
     pub station_id: String,
     pub state: String,
     pub elevation_m: f64,
+    /// Station position in degrees when the catalog lists one; a station without a position is
+    /// never selected for a track.
+    pub position: Option<(f64, f64)>,
     pub timezone: ProviderTimeZone,
     pub elements: BTreeSet<AwdbElement>,
     pub unsupported_elements: BTreeSet<String>,
@@ -49,6 +52,21 @@ impl AwdbCatalogParser {
                 .or_else(|| station_id.split(':').nth(1).map(str::to_owned))
                 .ok_or(AwdbError::InvalidStation)?;
             let elevation = number(object, &["elevation"])?;
+            let position = match (
+                object.get("latitude").and_then(Value::as_f64),
+                object.get("longitude").and_then(Value::as_f64),
+            ) {
+                (Some(lat), Some(lon))
+                    if lat.is_finite()
+                        && lon.is_finite()
+                        && (-90.0..=90.0).contains(&lat)
+                        && (-180.0..=180.0).contains(&lon) =>
+                {
+                    Some((lat, lon))
+                }
+                (None, None) => None,
+                _ => return Err(AwdbError::InvalidStation),
+            };
             let elevation_unit =
                 optional_text(object, &["elevationUnitCode", "elevation_unit"]).unwrap_or("ft");
             let timezone = provider_timezone(
@@ -102,6 +120,7 @@ impl AwdbCatalogParser {
                 station_id: station_id.to_owned(),
                 state,
                 elevation_m,
+                position,
                 timezone,
                 elements,
                 unsupported_elements,
