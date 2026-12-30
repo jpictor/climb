@@ -24,7 +24,8 @@ LICENSE, NOTICE                     Apache-2.0 (canonical text, unmodified); NOT
 TODO.md                             open work items (e.g. the two unresolved Rust R0/R1 review findings)
 SECURITY.md                         security policy: private reporting through GitHub, testing rules for the live sites
 .github/workflows/                  GitHub Actions (README "Continuous delivery"): checks.yml (every PR, no AWS
-                                    access), release.yml (push to main: checks, dev, integration tests, then prod),
+                                    access), release.yml (push to main: checks, dev, integration tests, then prod;
+                                    a push changing only *.md files runs the checks and skips the releases),
                                     deploy-environment.yml (one environment's release.sh, OIDC credentials)
 src/alpine_fitness_analyzer_v5.py   CLI entry point; re-exports climb_core.analyzer
                                     (python src/alpine_fitness_analyzer_v5.py test-data/*.gpx --pack-from-name)
@@ -303,7 +304,7 @@ admin profile, used only by the sysop scripts and for changes to `ClimbGitHubDep
 | Task | How |
 | --- | --- |
 | Review a change | `cd app/infra && npx cdk diff -c environment=<env> --profile <deployer>` (add `--method=template` for stacks that don't exist yet). Watch for replacements of the user pool, table or buckets |
-| Release | Merge to main (the normal path): `release.yml` runs the checks, releases dev with `release.sh dev --yes`, runs `integration-tests (dev)` (`integration_tests.sh dev`: read-only, no credentials), then releases prod automatically if both passed; no approval. Credentials come from GitHub OIDC and the environment's release role; settings from the environment's secrets `CLIMB_ENVIRONMENTS_JSON` and `AWS_ROLE_ARN` (README "Continuous delivery"). Pull requests run the checks only, with no AWS credentials |
+| Release | Merge to main (the normal path): `release.yml` runs the checks, releases dev with `release.sh dev --yes`, runs `integration-tests (dev)` (`integration_tests.sh dev`: read-only, no credentials), then releases prod automatically if both passed; no approval. A push that changes only `*.md` files runs the checks and skips dev, the integration tests and prod (job `changes`, a `git diff` of the pushed range); any other file releases as usual. Credentials come from GitHub OIDC and the environment's release role; settings from the environment's secrets `CLIMB_ENVIRONMENTS_JSON` and `AWS_ROLE_ARN` (README "Continuous delivery"). Pull requests run the checks only, with no AWS credentials |
 | Quick dev deploy | `app/scripts/release.sh dev --profile <deployer> [--yes]` from any branch on the maintainer's Mac, to test a fix (about a minute): deploy.sh, publish_web.sh, then `reanalysis_status.py --wait` until no climb is queued, then smoke checks (site, config.json, a public API route, 401 without a token). Exit 1: some climbs aren't on the new build; 2: the wait timed out. The next merge to main redeploys dev from main. An analyzer change deployed this way re-analyzes every dev climb, and again when main is deployed |
 | Manual prod release | `release.sh prod --profile <deployer>`, for emergencies only (pipeline broken, GitHub Actions down) and only when the maintainer asks. Afterwards merge the same commit to main, so main matches the live sites |
 | Pipeline access | `ClimbGitHubDeployStack` (`github-deploy-roles.yaml`: the OIDC provider and the two release roles) is changed only from the maintainer's Mac with `<admin>` (README "Continuous delivery"); the pipeline can't deploy it |

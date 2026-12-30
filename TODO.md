@@ -39,9 +39,6 @@ release and integration tests pass, no credentials for pull requests), not by IA
    conditions to the attributes `reanalysis_status.py` reads, with a CI-only flag in the script that reads the
    table with the profile's own credentials.
 
-A comment above `DevRole` in `github-deploy-roles.yaml` still says prod is guarded by a required reviewer. Fix it
-with the next change to that file; a comment-only edit needs no stack update.
-
 ## Integration tests
 
 `app/scripts/integration_tests.sh` (job `integration-tests (dev)` in `release.yml`, which gates prod) is a
