@@ -454,14 +454,20 @@ named profile (`climb-ci`) that the scripts use with `--profile` as they do loca
 aws cloudformation deploy --template-file app/infra/github-deploy-roles.yaml \
   --stack-name ClimbGitHubDeployStack --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides GitHubRepository=<owner>/<repo> \
+    GitHubOwnerId=<owner ID> GitHubRepositoryId=<repository ID> \
     DevDistributionId=<dev DistributionId output> ProdDistributionId=<prod DistributionId output> \
   --profile <admin-profile> --region us-east-1
 ```
 
-It creates the account's OIDC provider for `token.actions.githubusercontent.com` (pass `CreateOidcProvider=false`
+The two numeric IDs come from `gh api repos/<owner>/<repo> --jq '.owner.id, .id'`. The stack creates the
+account's OIDC provider for `token.actions.githubusercontent.com` (pass `CreateOidcProvider=false`
 when the account already has one) and the roles `climb-github-dev` and `climb-github-prod`. Each role trusts only
-tokens for `repo:<owner>/<repo>:environment:<env>`, so only a job running in that GitHub environment can assume
-it, and its policy matches `climb-deployer` (`deployer-role.yaml`), cut down to one environment where IAM allows:
+tokens whose subject is exactly `repo:<owner>@<owner-id>/<repo>@<repo-id>:environment:<env>`, so only a job
+running in that GitHub environment can assume it. That is GitHub's immutable subject format: the numeric IDs
+can't be taken over by someone who later reuses the owner or repository name. It's the default for repositories
+created after July 15, 2026; an older repository has to opt in through its OIDC settings, or STS refuses its
+tokens (check with `gh api repos/<owner>/<repo>/actions/oidc/customization/sub`). Each role's policy matches
+`climb-deployer` (`deployer-role.yaml`), cut down to one environment where IAM allows:
 
 - **Scoped to its environment:** describing the `Climb*Stack-<env>` stacks, checking the `climb/<env>/*` sign-in
   secret, the `climb-web-<env>-<account>` site bucket, and invalidating that environment's CloudFront
@@ -510,7 +516,8 @@ lines, and `publish_web.sh` shows neither the bucket, the distribution, `config.
 Credentials and prompts work the same either way.
 
 **Forks.** A fork's workflows run its checks without any setup. To release from a fork, deploy
-`github-deploy-roles.yaml` in your own account with `GitHubRepository=<you>/<fork>`, create the two environments
+`github-deploy-roles.yaml` in your own account with `GitHubRepository=<you>/<fork>` and your fork's
+`GitHubOwnerId` and `GitHubRepositoryId`, create the two environments
 as above, and store your own two secrets in each. Until then, the dev job fails at "Deployment settings" with a
 pointer here.
 
