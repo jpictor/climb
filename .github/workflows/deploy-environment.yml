@@ -41,7 +41,7 @@ jobs:
     concurrency:
       group: climb-release-${{ inputs.environment }}
       cancel-in-progress: false
-    timeout-minutes: 55
+    timeout-minutes: 75
     outputs:
       site_url: ${{ steps.settings.outputs.site_url }}
     defaults:
@@ -121,6 +121,11 @@ jobs:
       - name: Mask deployed identifiers
         run: app/.venv/bin/python app/scripts/ci_mask.py "$ENV_NAME" --profile climb-ci
 
+      - name: Rust toolchain from rust-toolchain.toml
+        working-directory: app/rust
+        run: rustup toolchain install
+      - name: Build the Rust weather Lambdas
+        run: app/scripts/build_rust_lambda.sh
       - name: Release
         env:
           CLIMB_CI: "1"

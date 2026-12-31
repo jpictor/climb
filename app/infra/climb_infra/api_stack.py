@@ -35,6 +35,7 @@ from constructs import Construct
 from .auth_stack import ClimbAuthStack
 from .config import ClimbConfig
 from .data_stack import ClimbDataStack
+from .weather_stack import ClimbWeatherStack
 
 BUNDLE = Path(__file__).resolve().parents[2] / "build" / "lambda"
 
@@ -68,7 +69,7 @@ ACCESS_LOG_FORMAT = {
 
 class ClimbApiStack(Stack):
     def __init__(self, scope: Construct, cid: str, *, cfg: ClimbConfig, data: ClimbDataStack,
-                 auth: ClimbAuthStack, **kwargs):
+                 auth: ClimbAuthStack, weather: ClimbWeatherStack, **kwargs):
         super().__init__(scope, cid, description=f"Climb {cfg.env_name}: API and GPX processing", **kwargs)
         if not (BUNDLE / "climb_api" / "handler_api.py").exists():
             raise FileNotFoundError(f"{BUNDLE} is missing; run app/scripts/build_lambda.sh first")
@@ -127,6 +128,20 @@ class ClimbApiStack(Stack):
         data.bucket.grant_put(self.processor, "results/*")
         data.bucket.grant_delete(self.processor, "raw/*")
         data.bucket.grant_delete(self.processor, "results/*")
+        # Weather (weather_stack.py): both queue a climb's estimate after processing it; the API reads the
+        # owner's snapshot, and both remove snapshots with the climb (the account's whole prefix for the API).
+        for fn in (self.api_fn, self.processor):
+            fn.add_environment("ACQUIRE_QUEUE_URL", weather.acquire_queue.queue_url)
+            fn.add_environment("ENRICH_QUEUE_URL", weather.enrich_queue.queue_url)
+            weather.acquire_queue.grant_send_messages(fn)
+            weather.enrich_queue.grant_send_messages(fn)
+        data.bucket.grant_read(self.api_fn, "weather-context/*")
+        data.bucket.grant_delete(self.api_fn, "weather-context/*")
+        self.api_fn.add_to_role_policy(iam.PolicyStatement(
+            actions=["s3:ListBucket"], resources=[data.bucket.bucket_arn],
+            conditions={"StringLike": {"s3:prefix": "weather-context/*"}},
+        ))
+        data.bucket.grant_delete(self.processor, "weather-context/*")
         self.processor.grant_invoke(self.api_fn)
         self.processor.grant_invoke(self.reanalyze_fn)
         self.reanalyze_fn.grant_invoke(self.api_fn)
@@ -149,15 +164,18 @@ class ClimbApiStack(Stack):
             "ENV_NAME": cfg.env_name,
             "SITE_ORIGIN": cfg.site_origin,
             "ACCOUNT_ID": cfg.account,
-            "STACKS": ",".join(f"Climb{s}Stack-{cfg.env_name}" for s in ("Data", "Auth", "Api", "Web")),
+            "STACKS": ",".join(f"Climb{s}Stack-{cfg.env_name}" for s in ("Data", "Auth", "Weather", "Api", "Web")),
             "USER_POOL_ID": auth.user_pool.user_pool_id,
             "SITE_BUCKET": cfg.name("web"),
             "PROCESSOR_LOG_GROUP": processor_logs.log_group_name,
             "REANALYZE_LOG_GROUP": reanalyze_logs.log_group_name,
             "API_LOG_GROUP": api_logs.log_group_name,
             "ACCESS_LOG_GROUP": access_logs.log_group_name,
+            "WEATHER_ACQUIRE_LOG_GROUP": weather.acquire_logs.log_group_name,
+            "WEATHER_ENRICH_LOG_GROUP": weather.enrich_logs.log_group_name,
             "ALARM_PREFIX": f"climb-{cfg.env_name}-",
             "DLQ_URL": dlq.queue_url,
+            "WEATHER_DLQ_URLS": f"{weather.acquire_dlq.queue_url},{weather.enrich_dlq.queue_url}",
             "SES_IDENTITY": cfg.zone_name if cfg.ses_from_email else "",
             "MAX_USERS": str(cfg.max_users) if cfg.max_users else "",   # the sign-up cap, shown to sysops
         }.items():
@@ -167,6 +185,8 @@ class ClimbApiStack(Stack):
             resources=[auth.user_pool.user_pool_arn],
         ))
         dlq.grant(self.api_fn, "sqs:GetQueueAttributes")
+        weather.acquire_dlq.grant(self.api_fn, "sqs:GetQueueAttributes")
+        weather.enrich_dlq.grant(self.api_fn, "sqs:GetQueueAttributes")
 
         # Tokens from the website, and from the research CLI where that client exists.
         audience = [auth.client.user_pool_client_id]
@@ -202,7 +222,7 @@ class ClimbApiStack(Stack):
             stage.node.add_dependency(route)
         self.api_domain = f"{self.http_api.api_id}.execute-api.{cfg.region}.amazonaws.com"
 
-        self._alarms(cfg, auth, api_logs, processor_logs, dlq)
+        self._alarms(cfg, auth, api_logs, processor_logs, dlq, weather)
 
         # Re-analysis on deploy. This resource's ID is the analyzer's fingerprint, so a deploy that changes
         # analyzer.py replaces it, and creating it starts the re-analysis function once (an async invoke: the
@@ -229,7 +249,7 @@ class ClimbApiStack(Stack):
         CfnOutput(self, "ProcessorDlqUrl", value=dlq.queue_url)
         CfnOutput(self, "AnalyzerBuild", value=build, description="The analyzer build this deploy re-analyzes to")
 
-    def _alarms(self, cfg, auth, api_logs, processor_logs, dlq):
+    def _alarms(self, cfg, auth, api_logs, processor_logs, dlq, weather):
         """
         Email alarms (alarmEmails in environments.json; each address confirms once from AWS's email). Each fires on
         one event and clears itself. Handled failures don't show in the functions' Errors metrics, so
@@ -288,3 +308,26 @@ class ClimbApiStack(Stack):
         if auth.sign_up_errors:
             alarm("SignUpErrorsAlarm", "sign-up-errors", auth.sign_up_errors,
                   "the sign-up cap check failed, so sign-ups may be failing. See the pre sign-up log.")
+        alarm("WeatherAcquireErrorsAlarm", "weather-acquire-errors",
+              weather.acquire_fn.metric_errors(period=five, statistic="Sum"),
+              "weather source caching crashed or timed out. Each message is tried three times, then goes to the "
+              "weather acquisition dead-letter queue.")
+        alarm("WeatherEnrichErrorsAlarm", "weather-enrich-errors",
+              weather.enrich_fn.metric_errors(period=five, statistic="Sum"),
+              "a climb's conditions estimate crashed or timed out. Each job is retried by redelivery, then goes to "
+              "the weather enrichment dead-letter queue.")
+        alarm("WeatherDlqAlarm", "weather-dead-letter",
+              cloudwatch.MathExpression(
+                  expression="MAX([acquire, enrich])", period=five, label="weather dead-letter messages",
+                  using_metrics={
+                      "acquire": weather.acquire_dlq.metric_approximate_number_of_messages_visible(
+                          period=five, statistic="Maximum"),
+                      "enrich": weather.enrich_dlq.metric_approximate_number_of_messages_visible(
+                          period=five, statistic="Maximum"),
+                  }),
+              "a weather job (source caching or a climb's estimate) is in a weather dead-letter queue (see the "
+              "Sysop page).")
+        alarm("WeatherFailuresAlarm", "weather-failures",
+              from_logs("WeatherFailedFilter", weather.enrich_logs, '"weather failed"', "WeatherFailures"),
+              "a climb's conditions estimate failed. 'weather failed' in the weather enrichment log has the code; "
+              "an earlier estimate stays readable as stale.")

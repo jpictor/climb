@@ -11,7 +11,7 @@ later step of the job.
 
 Without --profile it masks the environments file's identifying values: the account, hosted zone,
 certificate, and the environment's strings (sign-in prefix, emails), but not its domain. With --profile
-it also reads the environment's four Climb stacks (read-only) and masks their stack IDs, every output but
+it also reads the environment's five Climb stacks (read-only) and masks their stack IDs, every output but
 the public ones, and every physical resource ID. It refuses to run outside GitHub Actions.
 """
 import argparse
@@ -30,8 +30,8 @@ sys.path.insert(0, str(APP / "infra"))
 
 from climb_infra.config import read_environments  # noqa: E402
 
-STACKS = ("ClimbDataStack", "ClimbAuthStack", "ClimbApiStack", "ClimbWebStack")
-PUBLIC_OUTPUTS = {"SiteUrl", "AnalyzerBuild", "IdentityProviders", "AllowEmailSignIn", "MaxUsers"}
+STACKS = ("ClimbDataStack", "ClimbAuthStack", "ClimbWeatherStack", "ClimbApiStack", "ClimbWebStack")
+PUBLIC_OUTPUTS = {"SiteUrl", "AnalyzerBuild", "WeatherBuild", "IdentityProviders", "AllowEmailSignIn", "MaxUsers"}
 FIRST_LABEL_OUTPUTS = {"ApiOrigin", "HostedUiUrl"}   # their first DNS label is an ID on its own
 MIN_LEN = 6
 
