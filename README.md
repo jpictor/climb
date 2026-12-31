@@ -11,9 +11,9 @@ deployment runs at https://climb.pictorlabs.com (and https://climb-dev.pictorlab
 | `test-data/` | The test set: 39 real GPS tracks recorded by the maintainer (timestamps, elevation and heart rate), published with his consent. Pack weight comes from the filename, e.g. `Mt_Si_40_lbs_Pack.gpx` |
 | `app/backend/` | `climb_core` (analysis and report, numpy only), `climb_api` (API and processor Lambdas), `climb_auth` (Cognito sign-up trigger), `local_server.py` |
 | `app/frontend/` | React + TypeScript site (Vite); the climb page's map and terrain editor use Leaflet |
-| `app/infra/` | AWS CDK app (Python): `ClimbDataStack-<env>`, `ClimbAuthStack-<env>`, `ClimbApiStack-<env>`, `ClimbWebStack-<env>` |
-| `app/scripts/` | `release.sh` (deploy, publish, re-analysis, checks), `build_lambda.sh`, `deploy.sh`, `publish_web.sh`, `reanalysis_status.py`, and sysop tools `import_gpx.py`, `set_sign_in_keys.py` |
-| `app/rust/` | Rust 2024 migration workspace: versioned contracts, local weather decoding/inference, an offline CLI, fixture privacy checks, and synthetic/public fixtures |
+| `app/infra/` | AWS CDK app (Python): `ClimbDataStack-<env>`, `ClimbAuthStack-<env>`, `ClimbWeatherStack-<env>`, `ClimbApiStack-<env>`, `ClimbWebStack-<env>` |
+| `app/scripts/` | `release.sh` (deploy, publish, re-analysis, checks), `build_lambda.sh`, `build_rust_lambda.sh`, `deploy.sh`, `publish_web.sh`, `reanalysis_status.py`, `weather_status.py`, and sysop tools `import_gpx.py`, `set_sign_in_keys.py` |
+| `app/rust/` | Rust 2024 workspace: versioned contracts, weather decoding/inference, the two weather Lambdas (`climb-weather-lambda`), an offline CLI, fixture privacy checks, and synthetic/public fixtures |
 | `research/` | `climb-lab`, the research CLI (see [Research](#research)); published route figures in `research/references/`; local copies of your data go in `research/data/` (git-ignored) |
 
 ## Setup
@@ -31,10 +31,11 @@ uv pip install --python app/.venv/bin/python -r app/backend/requirements-dev.txt
 
 ### Rust migration workspace
 
-`app/rust/` uses Rust 2024 with the exact Rust 1.100.1 toolchain and MSRV. R0/R1 is additive, local-only, and not
-deployed or connected to API routes. Rust is the committed future target for the API/router, ClimbService,
-AWS and local storage, and weather processing. The Python analyzer, report, conditioning model, API runtime, and
-Python CDK remain authoritative until their respective parity gates and explicit integration approval.
+`app/rust/` uses Rust 2024 with the exact Rust 1.100.1 toolchain and MSRV. Its deployed part is the two weather
+Lambdas (crate `climb-weather-lambda`, see [Conditions estimate](#conditions-estimate-weather)); nothing else in
+Rust runs in AWS or answers API routes. Rust is the committed future target for the API/router, ClimbService and
+AWS and local storage. The Python analyzer, report, conditioning model, API runtime, and Python CDK remain
+authoritative until their respective parity gates and explicit integration approval.
 
 Run the complete Rust gate locally:
 
@@ -43,12 +44,23 @@ cd app/rust
 cargo fmt --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo test --workspace --release
 cargo build --workspace --release
-cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
+cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu   # on an arm64 Linux host (CI)
+PATH="$PWD/../.venv/bin:$PATH" cargo-zigbuild check --workspace --all-targets --target aarch64-unknown-linux-gnu   # on a Mac
 cargo run -p climb-fixture-scan -- --root fixtures --report .tmp/fixture-scan.json
 ```
 
-Gate and benchmark outputs go in `app/rust/.tmp/` (git-ignored, like `target/`).
+Gate and benchmark outputs go in `app/rust/.tmp/` (git-ignored, like `target/`). On a Mac, plain `cargo check`
+for the Linux target fails because `aws-lc-sys` compiles C; `cargo-zigbuild` (installed into `app/.venv` by
+`app/scripts/build_rust_lambda.sh` from `app/rust/build-requirements.txt`) links with zig instead.
+
+`app/scripts/build_rust_lambda.sh` builds the two Lambda binaries with cargo-zigbuild 0.25.1 and ziglang 0.17.1
+(pinned pip wheels) for `aarch64-unknown-linux-gnu.2.34` (Amazon Linux 2023's glibc), with path prefixes remapped
+so no home directory ends up in them. It writes `app/build/rust-lambda/{weather-acquire,weather-enrich}/bootstrap`
+and `weather-build.txt`, the weather build `weather-v1+<10 hex>` (a hash of `Cargo.lock` and the three crates'
+sources). The same code builds byte-identical binaries. `deploy.sh` runs it after `build_lambda.sh`, and CDK synth
+needs both outputs.
 
 The offline `climb-weather-cli` has `plan`, `key`, `validate`, `normalize-snodas`, `normalize-awdb`,
 `inspect-hrrr`, `segment`, and `benchmark-snodas` subcommands. Run it from `app/rust`, for example:
@@ -179,6 +191,70 @@ filled overlap, and calibration source. Every climb remains plotted.
 The model is `app/backend/climb_core/conditioning.py`. The levels, standards, benchmark routes and sources are in
 `app/backend/climb_core/levels.json` (facts and links only): change the guide level there when there's a real
 number. The web report (`renderReport.ts`) and the static one (`report/index.html`) draw the same section.
+
+## Conditions estimate (weather)
+
+The owner of a climb sees an estimate of the conditions along it: temperature, wind chill, precipitation and
+whether snow was likely on the ground. It comes from public bulk data, never from point APIs, and no position ever
+leaves AWS:
+
+| Source | What it gives | Fetched |
+| --- | --- | --- |
+| NOAA HRRR (3 km hourly model, `noaa-hrrr-bdp-pds.s3.amazonaws.com`) | temperature, wind, precipitation and its type, snow depth, surface height | on demand: the f01 messages of every run whose valid hour falls between an hour before the climb starts and an hour after it ends, plus one surface-height (HGT) message |
+| NOAA/NOHRSC SNODAS through NSIDC (`noaadata.apps.nsidc.org`) | daily snow depth and water equivalent, 1 km | the climb's days, and every day at 14:00 UTC for the current UTC day |
+| USDA NRCS SNOTEL through AWDB (`wcc.sc.egov.usda.gov`) | station temperature, precipitation and snow | the climb's days for Washington, Oregon and Idaho, and every day for the previous UTC day |
+
+Every request names a time window or a date, never a place, and each fetch is whole-CONUS (HRRR, SNODAS) or
+whole-state (SNOTEL). The trade-off is that the fetch times follow climb times, so the cache shows that some
+account has a climb on a date.
+
+**How it runs** (`ClimbWeatherStack-<env>`, `app/infra/climb_infra/weather_stack.py`):
+
+1. When the processor stores a READY result (upload, re-analysis, time-zone change), `climb_api/weather_jobs.py`
+   sends the climb's time window (no user, climb or position) to the acquire queue, and the user and climb ID to
+   the enrich queue with a 2-minute delay. The climb's `weather` becomes QUEUED. A failure to queue only logs a
+   warning; processing never fails because of it.
+2. **weather-acquire** (Rust, arm64, internet, no user data) expands the window with the shared Rust planner,
+   skips what's cached, and fetches only the planned objects from the three hosts over HTTPS with redirects off.
+   It writes them into the cache bucket `climb-weather-cache-<env>-<account>` under route-independent keys.
+   SNOTEL days are refused until 32 hours after the day's 00:00 UTC, so a partial day is never cached.
+3. **weather-enrich** (Rust, arm64, in a VPC with no NAT or internet gateway, only S3 and DynamoDB gateway
+   endpoints) reads the stored analysis profile, waits (SQS redelivery, state WAITING_CACHE) until the HRRR and
+   SNODAS data is cached, and builds the snapshot: the nearest HRRR and SNODAS cells and the nearest SNOTEL
+   station within 25 km and 1,000 m of elevation. It writes `weather-context/<sub>/<id>/<build>.owner.json` and
+   `.private.json` in the data bucket and sets the climb's `weather_json`. Its role can update only that one
+   attribute (an IAM condition), so it can't touch labels.
+
+States: NOT_REQUESTED, QUEUED, WAITING_CACHE, READY (all four layers available), PARTIAL (some missing), STALE
+(a refresh failed; the previous estimate stays readable), FAILED, NOT_APPLICABLE (no timed positions) and
+OUTSIDE_COVERAGE. The coverage is pnw-v1, Washington, Oregon and Idaho plus about half a degree (latitude 41.5 to
+49.5, longitude −125.3 to −110.5). A climb with any point outside it gets OUTSIDE_COVERAGE, and nothing is fetched
+for it.
+
+**What the owner sees.** The climb page's "Conditions estimate" panel shows the state, confidence and sources,
+and a refresh button. Opening it loads the snapshot: one of four layers (snow cover estimate, precipitation,
+temperature, wind chill) drawn under the track on the map and as an "Estimate" strip on the profile, a legend
+and a time-ordered segment list. The estimate never changes labels, the report or conditioning. "Accept suggested
+snow ranges" in the snow cover layer previews the medium- and high-confidence snow suggestions against your own
+marks; only "Save confirmed labels" writes, and only the snow cover layer.
+
+**API** (owner only; public and visitor responses never carry weather): `GET /api/climbs/{id}/weather` returns
+`{weather, snapshot}`, and `POST /api/climbs/{id}/weather` asks again (409 outside the coverage). Sysops can
+queue an account's climbs by date range with `POST /api/sysop/weather/backfill` (`handle`, `from`, `to`, at most
+62 days, `only_missing`, `limit` up to 50). Locally there are no weather functions, and these answer 503.
+
+**Storage.** Everything stays in S3 Standard: no transition to Glacier and no expiry of source objects. Lifecycle
+rules only abort incomplete uploads and expire staging objects after a day. A backfill of about 50 climbs caches
+roughly 3 to 4 GB; the daily job adds about 6 GB a year.
+
+**Progress:** `app/.venv/bin/python app/scripts/weather_status.py <env> --profile <deployer> [--wait]` prints
+counts by weather state and build, the weather DLQ depths and the weather alarms, without IDs. Exit 0 when every
+READY climb is READY, PARTIAL, NOT_APPLICABLE or OUTSIDE_COVERAGE and the DLQs are empty, 1 otherwise, 2 on a
+timeout.
+
+**Known gaps:** the HGT (surface height) decoding has no retained public fixture or numerical oracle (the fixture
+size cap rules one out); in production only the decoder's range check and grid validation guard it. NCEI station
+data is deferred: only its contract and cache key exist.
 
 ## Research
 
@@ -319,7 +395,10 @@ heart rate and file names, so it's never on public profiles. The static report w
   - anything in the processing dead-letter queue: an upload, a re-analysis batch or the re-analysis itself that
     failed three times;
   - browser error reports (counted over 15 minutes);
-  - the sign-up cap check failing. Turning a sign-up away at the cap doesn't count.
+  - the sign-up cap check failing. Turning a sign-up away at the cap doesn't count;
+  - the weather acquire or enrich function erroring (`climb-<env>-weather-acquire-errors`, `-weather-enrich-errors`);
+  - anything in either weather dead-letter queue (`-weather-dead-letter`);
+  - an estimate failing for good (`-weather-failures`, the `"weather failed"` log lines).
 
   They email the `alarmEmails` of the environment in `app/infra/environments.json`. Each address confirms once, from the
   email AWS sends. The Sysop page links to the alarms and both logs.
@@ -534,7 +613,7 @@ pinned to a full-length commit SHA" in the repository's Actions settings enforce
 
 **Public logs.** A public repository's Actions logs are public. GitHub masks the secrets themselves, and
 `app/scripts/ci_mask.py` masks what's derived from them or read at run time: the account, zone, certificate,
-emails and sign-in prefix from the settings, and the four stacks' IDs, outputs (all but the site URL and other
+emails and sign-in prefix from the settings, and the five stacks' IDs, outputs (all but the site URL and other
 public ones) and physical resource IDs. With `CLIMB_CI=1`, which only the workflow sets, the scripts also print
 less: `deploy.sh` shows neither the account nor the caller and keeps CDK's output to its progress and result
 lines, and `publish_web.sh` shows neither the bucket, the distribution, `config.json` nor the invalidation.
@@ -546,7 +625,7 @@ Credentials and prompts work the same either way.
 as above, and store your own two secrets in each. Until then, the dev job fails at "Deployment settings" with a
 pointer here.
 
-**What stays local.** The pipeline releases only the four app stacks of each environment. These run from the
+**What stays local.** The pipeline releases only the five app stacks of each environment. These run from the
 maintainer's Mac:
 
 - `release.sh` for quick dev deploys and emergency prod releases ([Releasing a change](#releasing-a-change)).

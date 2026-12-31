@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy the Climb stacks (Data, Auth, Api, Web) for one environment.
+# Deploy the Climb stacks (Data, Auth, Weather, Api, Web) for one environment.
 #
 #   app/scripts/deploy.sh <env> --profile <aws-profile> [--yes] [extra cdk deploy args]
 #   app/scripts/deploy.sh dev --profile climb-deployer

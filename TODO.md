@@ -38,3 +38,20 @@ opens to more users.
    checked (code audit finding CODE-002).
 6. **Data export:** a download of everything the site holds for an account.
 7. **Consent at sign-up** for processing health data, and an updated privacy policy to match.
+## Weather
+1. **Same-day SNOTEL needs a refresh:** SNOTEL days are cached only once final (32 h after 00:00 UTC), so a climb
+   uploaded the same day gets its estimate without station data. The owner's "Refresh estimate" adds it later;
+   an automatic re-enrichment once the day is final would remove that step.
+2. **HGT oracle:** the HRRR surface-height decoding has no retained public fixture or numerical oracle (the fixture
+   size cap rules one out). Production relies on the decoder's range check and grid validation only.
+3. **NCEI:** deferred; only its contract and cache key exist.
+## Better weather estimates
+Ideas from planning (Jay); none of it is in the first weather release's scope.
+1. **Snow surface estimates** (crust, slush, powder, refreeze) from 48-72 h of history before each climb:
+   temperature, precipitation and precipitation type every 3 h.
+2. **Alaska coverage:** HRRR-Alaska, IMS and VIIRS/MODIS snow cover, Alaska SNOTEL.
+3. **RTMA/URMA** as the source for past weather.
+4. **Satellite snow cover** as a check on the snow line.
+5. **The Randolph Glacier Inventory** to separate glaciers from seasonal snow.
+6. **Lower-48 coverage:** HRRR and SNODAS for the whole contiguous US, SNOTEL where stations exist. Today climbs
+   outside pnw-v1 (Washington, Oregon and Idaho plus about half a degree) get OUTSIDE_COVERAGE.

@@ -33,11 +33,14 @@ export interface TrackMapProps {
   choose: (passes: number[]) => number
   describe: (i: number) => string
   readOnly?: boolean
+  /** Owner only: one conditions-estimate category per interval (null: none), drawn under the confirmed labels. */
+  weather?: { values: (string | null)[]; style: (value: string) => L.PolylineOptions; label: string }
 }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string))
 interface Layers {
   casing: L.LayerGroup
+  weather: L.LayerGroup
   surface: L.LayerGroup
   runs: L.LayerGroup
   mode: L.LayerGroup
@@ -51,7 +54,7 @@ const isEstimate = (p: ProfilePoint) => p.state === 'fill' || p.state === 'pause
 
 /** Base terrain is color; snow is a wide dash halo; snowshoes are a dotted overlay. */
 export function TrackMap(props: TrackMapProps) {
-  const { points, kinds, surfaceKinds, travelKinds, reviewed, highlight, cursor, pending } = props
+  const { points, kinds, surfaceKinds, travelKinds, reviewed, highlight, cursor, pending, weather } = props
   const host = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const layers = useRef<Layers | null>(null)
@@ -73,11 +76,13 @@ export function TrackMap(props: TrackMapProps) {
     map.on('baselayerchange', (e: L.LayersControlEvent) => { try { window.localStorage.setItem(LAYER_KEY, e.name) } catch { /* ignore */ } })
 
     const pane = (name: string, z: number) => { map.createPane(name).style.zIndex = String(z); return name }
-    const casingPane = pane('climb-casing', 410), haloPane = pane('climb-halo', 420)
+    // The estimate sits between the casing and the halo, so confirmed snow (425) and the runs (430) stay on top.
+    const casingPane = pane('climb-casing', 410), weatherPane = pane('climb-weather', 415), haloPane = pane('climb-halo', 420)
     const surfacePane = pane('climb-surface', 425), runsPane = pane('climb-runs', 430)
     const modePane = pane('climb-mode', 435), marksPane = pane('climb-marks', 640)
     layers.current = {
       casing: L.layerGroup([], { pane: casingPane }).addTo(map),
+      weather: L.layerGroup([], { pane: weatherPane }).addTo(map),
       highlight: L.layerGroup([], { pane: haloPane }).addTo(map),
       surface: L.layerGroup([], { pane: surfacePane }).addTo(map),
       runs: L.layerGroup([], { pane: runsPane }).addTo(map),
@@ -157,6 +162,21 @@ export function TrackMap(props: TrackMapProps) {
   useEffect(() => {
     const g = layers.current
     if (!g) return
+    g.weather.clearLayers()
+    if (!weather || points.length < 2) return
+    const values = weather.values
+    for (let a = 0; a < points.length - 1;) {
+      const v = values[a] ?? null
+      let b = a
+      while (b + 1 < points.length - 1 && (values[b + 1] ?? null) === v) b++
+      if (v != null) g.weather.addLayer(L.polyline(points.slice(a, b + 2).map(ll), { lineCap: 'butt', ...weather.style(v), pane: 'climb-weather', interactive: false }))
+      a = b + 1
+    }
+  }, [points, weather])
+
+  useEffect(() => {
+    const g = layers.current
+    if (!g) return
     g.highlight.clearLayers()
     if (!highlight) return
     const [a, b] = highlight[0] <= highlight[1] ? highlight : [highlight[1], highlight[0]]
@@ -169,5 +189,6 @@ export function TrackMap(props: TrackMapProps) {
   const unknown = [!reviewed.terrain && 'base terrain', surfaceKinds && !reviewed.surface && 'snow cover',
     travelKinds && !reviewed.travel_mode && 'travel mode'].filter(Boolean)
   const reviewText = unknown.length ? ` Unmarked ${unknown.join(', ')} remains unknown.` : ' Reviewed unmarked ranges use their layer defaults.'
-  return <div ref={host} className="trackmap" role="region" aria-label={`Map of the track.${exact}${reviewText} ${props.readOnly ? 'Move over the track for details.' : 'Click the track to set where a mark starts and ends.'}`} />
+  const estimate = weather ? ` A wide translucent band under the track shows the ${weather.label.toLowerCase()} (an estimate, not a label).` : ''
+  return <div ref={host} className="trackmap" role="region" aria-label={`Map of the track.${exact}${reviewText}${estimate} ${props.readOnly ? 'Move over the track for details.' : 'Click the track to set where a mark starts and ends.'}`} />
 }

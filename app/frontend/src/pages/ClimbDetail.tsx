@@ -10,7 +10,9 @@ import { useMe } from '../me'
 // The map (Leaflet) loads only when a climb page is opened.
 const TerrainEditor = lazy(() => import('../components/TerrainEditor').then((m) => ({ default: m.TerrainEditor })))
 const TerrainView = lazy(() => import('../components/TerrainView').then((m) => ({ default: m.TerrainView })))
-import type { Climb, ClimbDetail, LightPhase } from '../types'
+const WeatherPanel = lazy(() => import('../components/WeatherPanel').then((m) => ({ default: m.WeatherPanel })))
+import type { Climb, ClimbDetail, LightPhase, WeatherCompact } from '../types'
+import type { WeatherView } from '../weather'
 import { FLAG_LABEL, flagClass, fmt, fmtDate, fmtHours, fmtInt, fmtSpan, signed, timeOut } from '../util'
 
 function Card({ k, v, d }: { k: string; v: string; d?: string }) {
@@ -109,6 +111,15 @@ function ClimbDetailView({ handle, id, owner }: { handle: string; id: string; ow
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [reprocessing, setReprocessing] = useState(false)
+  const [weatherView, setWeatherView] = useState<WeatherView>({ snapshot: null, layer: 'snow', show: true })
+
+  const loadWeather = useCallback(async () => {
+    const r = await api.getWeather(id)
+    setWeatherView((v) => ({ ...v, snapshot: r.snapshot }))
+    setClimb((c) => c && { ...c, weather: r.weather })
+    return r.snapshot
+  }, [id])
+  const setWeather = useCallback((weather: WeatherCompact | null) => setClimb((c) => c && { ...c, weather }), [])
 
   const load = useCallback(() => {
     const req = owner
@@ -301,10 +312,15 @@ function ClimbDetailView({ handle, id, owner }: { handle: string; id: string; ow
             )}
           </div>
 
+          {owner && d.profile.length > 1 && d.start_epoch != null && (
+            <Suspense fallback={null}>
+              <WeatherPanel climb={climb} detail={d} view={weatherView} onView={setWeatherView} onLoad={loadWeather} onWeather={setWeather} />
+            </Suspense>
+          )}
           {d.profile.length > 1 && d.start_epoch != null ? (
             <Suspense fallback={<section className="panel"><h2>Route, snow, and equipment</h2><p className="muted">Loading the map…</p></section>}>
               {owner
-                ? <TerrainEditor key={climb.id} climb={climb} detail={d} onSaved={setClimb} />
+                ? <TerrainEditor key={climb.id} climb={climb} detail={d} onSaved={setClimb} weather={weatherView} onLoadWeather={loadWeather} />
                 : <TerrainView climb={climb} detail={d} />}
             </Suspense>
           ) : d.profile.length > 1 && owner ? (
