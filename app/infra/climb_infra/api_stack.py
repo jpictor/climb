@@ -176,6 +176,7 @@ class ClimbApiStack(Stack):
             "ALARM_PREFIX": f"climb-{cfg.env_name}-",
             "DLQ_URL": dlq.queue_url,
             "WEATHER_DLQ_URLS": f"{weather.acquire_dlq.queue_url},{weather.enrich_dlq.queue_url}",
+            "WEATHER_BUILD": weather.weather_build,   # the sysop backfill skips climbs already on this build
             "SES_IDENTITY": cfg.zone_name if cfg.ses_from_email else "",
             "MAX_USERS": str(cfg.max_users) if cfg.max_users else "",   # the sign-up cap, shown to sysops
         }.items():

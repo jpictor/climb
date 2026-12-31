@@ -41,7 +41,7 @@ class ClimbWeatherStack(Stack):
         for name in ("weather-acquire", "weather-enrich"):
             if not (RUST_BUNDLE / name / "bootstrap").exists():
                 raise FileNotFoundError(f"{RUST_BUNDLE / name} is missing; run app/scripts/build_rust_lambda.sh first")
-        build = weather_build()
+        build = self.weather_build = weather_build()
         removal = RemovalPolicy.RETAIN if cfg.retain_data else RemovalPolicy.DESTROY
         # Public source data only, keyed by date, hour and variable (never by route). Everything stays in S3
         # Standard; the rules only clean up: unfinished multipart uploads, and staging copies (tagged by the
