@@ -5,6 +5,7 @@ Every call takes the caller's user id (the Cognito `sub` in AWS) and only ever
 touches that user's items and objects:
     raw/{user}/{climb_id}.gpx       the uploaded file
     results/{user}/{climb_id}.json  full analyzer result (bins, chart profile)
+    weather-context/{user}/{climb_id}/<build>.{owner,private}.json   its conditions estimate
 and one item per climb plus one settings item in the table.
 
 Settings that only change derived numbers (body weight, resting HR, pack
@@ -35,6 +36,13 @@ and whether it's public. It also gets its address for good, the handle
 handles stay unique. Profiles are private by default. Public ones can be
 read without signing in (the public_* methods), and those reads never
 include file names, notes, weight, resting heart rate or settings.
+
+Conditions estimates (weather): after each analysis the climb is queued for an
+estimate (weather_jobs.py) unless it lies outside the covered area. The Rust
+weather functions write the snapshot objects and the climb's `weather` field;
+this service only queues, reads and deletes them. Estimates are owner-only:
+visitor responses never carry `weather`, and nothing here feeds the report or
+conditioning.
 """
 
 import json
@@ -82,7 +90,21 @@ MAX_NAME = 40
 MIN_AGE = 13
 NOT_PUBLIC = "This profile is private or doesn't exist."
 # Fields a public profile never shows, wherever they appear in a result or report.
-PRIVATE_KEYS = frozenset({"body_weight", "rest_hr", "file", "filename", "settings"})
+PRIVATE_KEYS = frozenset({"body_weight", "rest_hr", "file", "filename", "settings", "weather"})
+# A climb's conditions estimate (`weather` on the item). The Rust enrichment writes READY, PARTIAL,
+# WAITING_CACHE, FAILED, STALE, NOT_APPLICABLE and OUTSIDE_COVERAGE; this service writes QUEUED,
+# NOT_APPLICABLE and OUTSIDE_COVERAGE. NOT_REQUESTED means there's no `weather` yet; PROCESSING is reserved.
+WEATHER_STATES = ("NOT_REQUESTED", "QUEUED", "WAITING_CACHE", "PROCESSING", "READY", "PARTIAL", "FAILED", "STALE",
+                  "NOT_APPLICABLE", "OUTSIDE_COVERAGE")
+# The weather coverage, pnw-v1: Washington, Oregon and Idaho plus about half a degree, inclusive. The Rust twin
+# is climb_weather::coverage::PNW_V1; both must equal "pnw_v1_bounds" in
+# app/rust/fixtures/contracts/weather-window-requests-v1.json.
+PNW_V1_BOUNDS = {"south": 41.5, "north": 49.5, "west": -125.3, "east": -110.5}
+OUTSIDE_COVERAGE = ("No conditions estimate: this climb is outside the weather coverage "
+                    "(Washington, Oregon and Idaho).")
+WEATHER_SUMMARY_KEYS = ("temperature", "precipitation", "wind", "snow_ground", "overall_confidence")
+WEATHER_BACKFILL_DAYS = 62
+WEATHER_BACKFILL_LIMIT = 50
 METRIC_KEYS = (
     "kind", "date", "start_local", "start_epoch", "end_epoch", "total_elapsed_hr",
     "max_ele", "moving_gain", "ascent_gain", "distance_mi",
@@ -158,6 +180,36 @@ def reanalysis_state(item, now=None):
         return None
     age = ((now or datetime.now(timezone.utc)) - queued).total_seconds()
     return "queued" if age < REANALYSIS_STALE_S else "stalled"
+
+
+def weather_compact(item):
+    """What a climb's own page shows about its estimate (no object keys), or None when never requested."""
+    w = item.get("weather")
+    if not isinstance(w, dict):
+        return None
+    return {k: w.get(k) for k in ("state", "generated_at", "summary", "error")}
+
+
+def weather_coverage(result):
+    """
+    "inside", "outside" (any point of the stored profile outside PNW_V1_BOUNDS; a non-finite position counts as
+    outside) or None when the result has no profile positions (nothing to estimate).
+    """
+    points = [p for p in (result or {}).get("profile") or [] if p.get("lat") is not None and p.get("lon") is not None]
+    if not points or (result or {}).get("start_epoch") is None:
+        return None
+    b = PNW_V1_BOUNDS
+    for p in points:
+        lat, lon = p["lat"], p["lon"]
+        if not (isinstance(lat, (int, float)) and isinstance(lon, (int, float))
+                and math.isfinite(lat) and math.isfinite(lon)
+                and b["south"] <= lat <= b["north"] and b["west"] <= lon <= b["east"]):
+            return "outside"
+    return "inside"
+
+
+def weather_context_prefix(user, climb_id=None):
+    return f"weather-context/{user}/" + (f"{climb_id}/" if climb_id else "")
 
 
 def raw_key(user, climb_id):
@@ -568,7 +620,7 @@ def _refresh_derived_labels(store, user, climb_id, result):
 
 class ClimbService:
     def __init__(self, store, reprocess_async, directory=None, system=None, dlq_depth=None, max_accounts=None,
-                 reanalyze_async=None):
+                 reanalyze_async=None, weather_jobs=None, weather_dlq_depths=None, weather_build=None):
         """
         store: storage backend (storage_aws.AwsStore or storage_local.LocalStore)
         reprocess_async(user, climb_ids): schedules process() for those climbs
@@ -578,6 +630,9 @@ class ClimbService:
         max_accounts: the sign-up cap (the user pool's pre sign-up trigger enforces it), or None
         reanalyze_async(only_outdated): runs queue_reanalysis in the background (the re-analysis function in
             AWS); None runs it during the request
+        weather_jobs: weather_jobs.WeatherJobs, or None where there are no weather functions (local mode)
+        weather_dlq_depths(): {"acquire": n, "enrich": n} messages in the weather dead-letter queues, or None
+        weather_build: the deployed weather build, if known (the sysop backfill skips climbs already on it)
         """
         self.store = store
         self.reprocess_async = reprocess_async
@@ -586,6 +641,9 @@ class ClimbService:
         self.system = dict(system or {})
         self.dlq_depth = dlq_depth
         self.max_accounts = max_accounts
+        self.weather_jobs = weather_jobs
+        self.weather_dlq_depths = weather_dlq_depths
+        self.weather_build = weather_build
 
     # ------------------------------------------------------------------ settings
     def get_settings(self, user):
@@ -700,14 +758,49 @@ class ClimbService:
             "reanalysis": None,
         }
         try:
-            self.store.update_climb(user, climb_id, changes)
+            stored = self.store.update_climb(user, climb_id, changes)
         except KeyError:  # the climb was deleted while processing: don't leave its files behind
             self.store.delete_objects([raw_key(user, climb_id), result_key(user, climb_id)])
             return None
         # Read labels only after the new analysis is stored. The compare-and-set
         # refresh cannot overwrite an owner save racing a quiet re-analysis.
         _refresh_derived_labels(self.store, user, climb_id, result)
+        if self.weather_jobs:
+            try:
+                self._queue_weather(user, stored, result)
+            except Exception:   # the estimate is extra: never fail the analysis over it
+                log.warning("could not queue the weather estimate for %s/%s", user, climb_id, exc_info=True)
         return summary
+
+    def _queue_weather(self, user, item, result):
+        """
+        Ask for this climb's conditions estimate and record it on the item: QUEUED (keeping the current
+        snapshot's keys, so it stays readable until the new one replaces it), or OUTSIDE_COVERAGE or
+        NOT_APPLICABLE without sending anything. Returns the new `weather`.
+        """
+        climb_id, now = item["climb_id"], now_iso()
+        old = item.get("weather") if isinstance(item.get("weather"), dict) else {}
+        coverage = weather_coverage(result)
+        if coverage != "inside":
+            weather = {"version": 1, "state": "OUTSIDE_COVERAGE" if coverage == "outside" else "NOT_APPLICABLE",
+                       "requested_at": now}
+            self.store.update_climb(user, climb_id, {"weather": weather})
+            return weather
+        keep = {k: old.get(k) for k in ("weather_build", "generated_at", "owner_key", "private_key", "summary")}
+        weather = {"version": 1, "state": "QUEUED", **keep, "error": None, "requested_at": now}
+        self.store.update_climb(user, climb_id, {"weather": weather})
+        previous = None
+        summary = old.get("summary")
+        # A snapshot the climb still has (READY, PARTIAL, STALE, or one kept while queued or waiting).
+        if (old.get("owner_key") and old.get("weather_build") and old.get("generated_at")
+                and isinstance(summary, dict) and all(k in summary for k in WEATHER_SUMMARY_KEYS)):
+            previous = {"weather_build": old["weather_build"], "generated_at": old["generated_at"],
+                        "summary": {k: summary[k] for k in WEATHER_SUMMARY_KEYS}}
+        end = result.get("end_epoch")
+        if end is None:
+            end = result["start_epoch"] + 60 * max((p.get("t") or 0) for p in result["profile"])
+        self.weather_jobs.queue(user, climb_id, result["start_epoch"], end, previous)
+        return weather
 
     def _queue_reprocess(self, user, climb_ids):
         """Re-analyze these climbs now: they show as processing until done (a climber's own request)."""
@@ -788,6 +881,8 @@ class ClimbService:
                             "at": re_run.get("at") or re_run.get("queued_at")} if state else None),
             "labels": item.get("labels"),
             "metrics": {k: s.get(k) for k in METRIC_KEYS} if s else None,
+            # The conditions estimate's state (owner only: _shared_climb drops it).
+            "weather": weather_compact(item),
         }
 
     def list_climbs(self, user):
@@ -855,6 +950,47 @@ class ClimbService:
         return {"queued": self._queue_quiet(user, items, now_iso()), "analyzer_version": ANALYZER_VERSION,
                 "analyzer_build": ANALYZER_BUILD}
 
+    # ------------------------------------------------------------------ conditions estimate (owner only)
+    def get_weather(self, user, climb_id):
+        """The climb's estimate state and its owner snapshot (None until one exists or if it can't be read)."""
+        item = self.store.get_climb(user, check_climb_id(climb_id))
+        if not item:
+            raise ApiError(404, "climb not found")
+        snapshot = None
+        key = (item.get("weather") or {}).get("owner_key") if isinstance(item.get("weather"), dict) else None
+        if isinstance(key, str) and key.startswith(weather_context_prefix(user, climb_id)) and key.endswith(".owner.json"):
+            try:
+                snapshot = json.loads(self.store.get_object(key))
+            except KeyError:
+                snapshot = None
+            except Exception:   # unreadable: show the state without it rather than fail the page
+                log.warning("could not read the weather snapshot of %s/%s", user, climb_id, exc_info=True)
+                snapshot = None
+        return {"weather": weather_compact(item), "snapshot": snapshot}
+
+    def refresh_weather(self, user, climb_id):
+        """Ask again for this climb's estimate (after the sources have caught up, say)."""
+        item = self.store.get_climb(user, check_climb_id(climb_id))
+        if not item:
+            raise ApiError(404, "climb not found")
+        if item["status"] != "READY":
+            raise ApiError(409, "the climb has to be analyzed first")
+        if (item.get("weather") or {}).get("state") == "OUTSIDE_COVERAGE":
+            raise ApiError(409, OUTSIDE_COVERAGE)
+        if not self.weather_jobs:
+            raise ApiError(503, "weather estimates are not available here")
+        try:
+            result = json.loads(self.store.get_object(result_key(user, climb_id)))
+        except KeyError:
+            raise ApiError(409, "the climb has to be analyzed first") from None
+        try:
+            weather = self._queue_weather(user, item, result)
+        except KeyError:
+            raise ApiError(404, "climb not found") from None
+        if weather["state"] == "OUTSIDE_COVERAGE":
+            raise ApiError(409, OUTSIDE_COVERAGE)
+        return {"weather": weather_compact({"weather": weather})}
+
     # ------------------------------------------------------------------ labels
     def put_labels(self, user, climb_id, body):
         item = self.store.get_climb(user, check_climb_id(climb_id))
@@ -891,6 +1027,7 @@ class ClimbService:
         if not item:
             raise ApiError(404, "climb not found")
         self.store.delete_objects([raw_key(user, climb_id), result_key(user, climb_id)])
+        self.store.delete_prefix(weather_context_prefix(user, climb_id))
         self.store.delete_climb(user, climb_id)
         return None
 
@@ -900,6 +1037,7 @@ class ClimbService:
         for i in items:
             keys += [raw_key(user, i["climb_id"]), result_key(user, i["climb_id"])]
         self.store.delete_objects(keys)
+        self.store.delete_prefix(weather_context_prefix(user))
         for i in items:
             self.store.delete_climb(user, i["climb_id"])
         self.store.delete_settings(user)
@@ -1035,9 +1173,9 @@ class ClimbService:
         return user, profile
 
     def _shared_climb(self, item, settings):
-        """A climb as visitors see it: no file name, no notes, nothing about its re-analysis."""
+        """A climb as visitors see it: no file name, no notes, nothing about its re-analysis or weather."""
         c = self.public_climb(item, settings)
-        for key in ("outdated", "reanalysis", "analyzer_build"):
+        for key in ("outdated", "reanalysis", "analyzer_build", "weather"):
             c.pop(key)
         c["filename"] = None
         if c.get("labels"):
@@ -1157,6 +1295,15 @@ class ClimbService:
                 "last_queued_at": max((t for t in queued_at if t), default=None),
             },
             "processing": {"dlq_messages": self._safely("dead-letter queue", self.dlq_depth) if self.dlq_depth else None},
+            # Analyzed climbs by estimate state (NOT_REQUESTED: never asked for) and build, and the weather DLQs.
+            "weather": {
+                "available": self.weather_jobs is not None,
+                "build": self.weather_build,
+                "by_state": dict(Counter((i.get("weather") or {}).get("state") or "NOT_REQUESTED" for i in ready)),
+                "by_build": dict(Counter((i.get("weather") or {}).get("weather_build") or "none" for i in ready)),
+                "dlq_messages": (self._safely("weather dead-letter queues", self.weather_dlq_depths)
+                                 if self.weather_dlq_depths else None),
+            },
             "system": self.system,
         }
 
@@ -1202,3 +1349,55 @@ class ClimbService:
             self.reanalyze_async(only_outdated)
             return {**base, "started": True, "queued": None}
         return {**base, "started": True, **self.queue_reanalysis(only_outdated)}
+
+    def sysop_weather_backfill(self, body):
+        """
+        Queue conditions estimates for one account's analyzed climbs dated from..to (at most
+        WEATHER_BACKFILL_DAYS apart), oldest first, at most `limit` of them. With only_missing (the default)
+        climbs that already have a READY or PARTIAL estimate (on the deployed weather build, when it's known)
+        are skipped. It never touches another account.
+        """
+        if not self.weather_jobs:
+            raise ApiError(503, "weather estimates are not available here")
+        handle = body.get("handle")
+        user = (self.store.user_for_handle(handle)
+                if isinstance(handle, str) and len(handle) <= MAX_HANDLE and HANDLE_RE.match(handle) else None)
+        if not user:
+            raise ApiError(404, "no account has that handle")
+        try:
+            start = datetime.strptime(str(body.get("from")), "%Y-%m-%d").date()
+            end = datetime.strptime(str(body.get("to")), "%Y-%m-%d").date()
+        except ValueError:
+            raise ApiError(400, "from and to must be dates (YYYY-MM-DD)") from None
+        if not 0 <= (end - start).days <= WEATHER_BACKFILL_DAYS:
+            raise ApiError(400, f"to must be from 0 to {WEATHER_BACKFILL_DAYS} days after from")
+        only_missing = body.get("only_missing", True)
+        if not isinstance(only_missing, bool):
+            raise ApiError(400, "only_missing must be true or false")
+        limit = body.get("limit", 20)
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= WEATHER_BACKFILL_LIMIT:
+            raise ApiError(400, f"limit must be a whole number from 1 to {WEATHER_BACKFILL_LIMIT}")
+
+        def done(item):
+            w = item.get("weather") or {}
+            return (w.get("state") in ("READY", "PARTIAL")
+                    and (not self.weather_build or w.get("weather_build") == self.weather_build))
+
+        items = [i for i in self.store.list_climbs(user)
+                 if i["status"] == "READY" and i.get("date") and start.isoformat() <= i["date"] <= end.isoformat()
+                 and not (only_missing and done(i))]
+        items.sort(key=lambda i: (i["date"], i.get("uploaded_at") or ""))
+        states, dates = Counter(), set()
+        for item in items[:limit]:
+            try:
+                result = json.loads(self.store.get_object(result_key(user, item["climb_id"])))
+                weather = self._queue_weather(user, item, result)
+            except KeyError:
+                continue   # deleted since it was listed
+            states[weather["state"]] += 1
+            if weather["state"] == "QUEUED":
+                dates.add(item["date"])
+        log.info("weather backfill %s..%s: %d queued on %d dates, %d not queued, %d more matching", start, end,
+                 states["QUEUED"], len(dates), sum(states.values()) - states["QUEUED"], max(0, len(items) - limit))
+        return {"queued": states["QUEUED"], "dates": len(dates), "not_queued": {k: n for k, n in states.items() if k != "QUEUED"},
+                "remaining": max(0, len(items) - limit)}

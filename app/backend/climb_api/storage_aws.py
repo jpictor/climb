@@ -5,9 +5,9 @@ Table keys: pk = "USER#<sub>", sk = "CLIMB#<id>" | "SETTINGS" | "PROFILE",
 and pk = "HANDLE#<handle>", sk = "HANDLE" for each profile address (user = the
 owner's sub), which keeps addresses unique. Item attributes are plain
 strings/numbers; the per-climb summary, the climber's labels, the state of a
-background re-analysis, settings and the profile are stored as JSON strings
-(summary_json, labels_json, reanalysis_json, settings_json, profile_json) to
-avoid Decimal round-trips.
+background re-analysis, the conditions estimate, settings and the profile are
+stored as JSON strings (summary_json, labels_json, reanalysis_json,
+weather_json, settings_json, profile_json) to avoid Decimal round-trips.
 """
 
 import json
@@ -27,7 +27,8 @@ UPLOAD_URL_TTL_S = 300
 DOWNLOAD_URL_TTL_S = 300
 SCALARS = ("climb_id", "status", "filename", "label", "pack_weight", "uploaded_at",
            "processed_at", "error", "date", "analyzer_version", "analyzer_build")
-JSON_FIELDS = {"summary": "summary_json", "labels": "labels_json", "reanalysis": "reanalysis_json"}
+JSON_FIELDS = {"summary": "summary_json", "labels": "labels_json", "reanalysis": "reanalysis_json",
+               "weather": "weather_json"}
 
 
 def _plain(v):
@@ -196,7 +197,7 @@ class AwsStore:
         out, kwargs = [], {
             "FilterExpression": Attr("sk").begins_with("CLIMB#"),
             "ProjectionExpression": "pk, sk, climb_id, #st, analyzer_version, analyzer_build, reanalysis_json, "
-                                    "uploaded_at, processed_at, #dt, filename, labels_json",
+                                    "uploaded_at, processed_at, #dt, filename, labels_json, weather_json",
             "ExpressionAttributeNames": {"#st": "status", "#dt": "date"},
         }
         while True:
@@ -245,6 +246,16 @@ class AwsStore:
             chunk = [{"Key": k} for k in keys[i:i + 1000]]
             if chunk:
                 self.s3.delete_objects(Bucket=self.bucket, Delete={"Objects": chunk, "Quiet": True})
+
+    def delete_prefix(self, prefix):
+        """Delete every object under a prefix (a climb's or an account's weather-context/ objects)."""
+        kwargs = {"Bucket": self.bucket, "Prefix": prefix}
+        while True:
+            r = self.s3.list_objects_v2(**kwargs)
+            self.delete_objects(o["Key"] for o in r.get("Contents", []))
+            if not r.get("IsTruncated"):
+                return
+            kwargs["ContinuationToken"] = r["NextContinuationToken"]
 
 
 class CognitoDirectory:

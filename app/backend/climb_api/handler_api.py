@@ -17,6 +17,7 @@ from .http import dispatch, parse_groups
 from .lambda_jobs import LambdaJobs
 from .service import ClimbService
 from .storage_aws import AwsStore, CognitoDirectory
+from .weather_jobs import WeatherJobs
 
 logging.getLogger().setLevel(logging.INFO)
 log = logging.getLogger("climb_api")
@@ -26,11 +27,23 @@ PROCESSOR = os.environ["PROCESSOR_FUNCTION"]
 REANALYZE = os.environ.get("REANALYZE_FUNCTION")
 DLQ_URL = os.environ.get("DLQ_URL")
 _jobs = LambdaJobs(processor=PROCESSOR, reanalyze=REANALYZE)
+_weather = (WeatherJobs(os.environ["ACQUIRE_QUEUE_URL"], os.environ["ENRICH_QUEUE_URL"])
+            if os.environ.get("ACQUIRE_QUEUE_URL") and os.environ.get("ENRICH_QUEUE_URL") else None)
+# The acquisition and enrichment dead-letter queues, in that order (api_stack.py).
+WEATHER_DLQS = dict(zip(("acquire", "enrich"), [u for u in os.environ.get("WEATHER_DLQ_URLS", "").split(",") if u]))
+
+
+def _depth(url):
+    attrs = boto3.client("sqs").get_queue_attributes(QueueUrl=url, AttributeNames=["ApproximateNumberOfMessages"])
+    return int(attrs["Attributes"]["ApproximateNumberOfMessages"])
 
 
 def _dlq_depth():
-    attrs = boto3.client("sqs").get_queue_attributes(QueueUrl=DLQ_URL, AttributeNames=["ApproximateNumberOfMessages"])
-    return int(attrs["Attributes"]["ApproximateNumberOfMessages"])
+    return _depth(DLQ_URL)
+
+
+def _weather_dlq_depths():
+    return {name: _depth(url) for name, url in WEATHER_DLQS.items()}
 
 
 # Resource names for the sysop page's links into the AWS console (set by app/infra/climb_infra/api_stack.py).
@@ -51,6 +64,8 @@ _SYSTEM = {k: v for k, v in {
     "reanalyze_log_group": os.environ.get("REANALYZE_LOG_GROUP"),
     "api_log_group": os.environ.get("API_LOG_GROUP"),
     "access_log_group": os.environ.get("ACCESS_LOG_GROUP"),
+    "weather_acquire_log_group": os.environ.get("WEATHER_ACQUIRE_LOG_GROUP"),
+    "weather_enrich_log_group": os.environ.get("WEATHER_ENRICH_LOG_GROUP"),
     "alarm_prefix": os.environ.get("ALARM_PREFIX"),
     "dlq_url": DLQ_URL,
     "ses_identity": os.environ.get("SES_IDENTITY"),
@@ -64,6 +79,9 @@ _service = ClimbService(
     max_accounts=int(os.environ["MAX_USERS"]) if os.environ.get("MAX_USERS") else None,
     # A site-wide re-analysis can outlast this function's timeout, so it runs in its own function.
     reanalyze_async=(lambda only_outdated: _jobs.reanalyze(only_outdated, "sysop")) if REANALYZE else None,
+    weather_jobs=_weather,
+    weather_dlq_depths=_weather_dlq_depths if WEATHER_DLQS else None,
+    weather_build=os.environ.get("WEATHER_BUILD") or None,
 )
 
 
