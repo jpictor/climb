@@ -271,6 +271,8 @@ export interface WeatherCompact {
   generated_at?: string | null
   summary?: WeatherSummary | null
   error?: { code: string; at: string; retryable: boolean } | null
+  /** Pending but not written to for hours (service.WEATHER_STALE_S): the job was lost, so it can be asked again. */
+  stalled?: boolean
 }
 
 // The owner snapshot mirrors app/rust/fixtures/contracts/weather-snapshot-v1.json (OwnerWeatherSnapshot).
