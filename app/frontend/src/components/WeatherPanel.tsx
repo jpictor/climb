@@ -20,6 +20,7 @@ const STATE_TEXT: Record<WeatherState, string> = {
   NOT_APPLICABLE: 'No conditions estimate: this climb has no timed positions to match with weather data.',
   OUTSIDE_COVERAGE: 'No conditions estimate: this climb is outside the weather coverage (Washington, Oregon and Idaho).',
 }
+const STALLED_TEXT = 'The estimate has been pending for hours and looks stuck. Refresh it to ask again.'
 const AVAILABILITY: Record<WeatherAvailability, string> = { available: 'available', partial: 'partly', unknown: 'unknown' }
 
 interface Props {
@@ -41,7 +42,8 @@ export function WeatherPanel({ climb, detail, view, onView, onLoad, onWeather }:
   const [loading, setLoading] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const inProgress = WEATHER_IN_PROGRESS.includes(state)
+  const stalled = WEATHER_IN_PROGRESS.includes(state) && !!w?.stalled
+  const inProgress = WEATHER_IN_PROGRESS.includes(state) && !stalled
   const hasSnapshot = WEATHER_HAS_SNAPSHOT.includes(state)
 
   // The layer chosen last time, on any climb.
@@ -80,7 +82,7 @@ export function WeatherPanel({ climb, detail, view, onView, onLoad, onWeather }:
   return (
     <section id="weather" className="panel weather-panel" aria-labelledby="weather-h">
       <h2 id="weather-h">Conditions estimate</h2>
-      <p role="status">{STATE_TEXT[state]}{w?.error && (state === 'FAILED' || state === 'STALE') ? ` (${w.error.code})` : ''}</p>
+      <p role="status">{stalled ? STALLED_TEXT : STATE_TEXT[state]}{w?.error && (state === 'FAILED' || state === 'STALE') ? ` (${w.error.code})` : ''}</p>
       {s && hasSnapshot && <p className="muted small">
         {made && <>Made {made} · </>}{CONFIDENCE_LABEL[s.overall_confidence]} · temperature {AVAILABILITY[s.temperature]},
         precipitation {AVAILABILITY[s.precipitation]}, wind {AVAILABILITY[s.wind]}, snow on the ground {AVAILABILITY[s.snow_ground]}

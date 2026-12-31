@@ -96,6 +96,10 @@ PRIVATE_KEYS = frozenset({"body_weight", "rest_hr", "file", "filename", "setting
 # NOT_APPLICABLE and OUTSIDE_COVERAGE. NOT_REQUESTED means there's no `weather` yet; PROCESSING is reserved.
 WEATHER_STATES = ("NOT_REQUESTED", "QUEUED", "WAITING_CACHE", "PROCESSING", "READY", "PARTIAL", "FAILED", "STALE",
                   "NOT_APPLICABLE", "OUTSIDE_COVERAGE")
+WEATHER_PENDING = ("QUEUED", "WAITING_CACHE", "PROCESSING")
+# A pending estimate not written to for this long counts as lost (an SQS send failure, a rejected or dead-lettered
+# job): the owner can ask again. A cache wait is redelivered every 15 min for at most 12 receives, about 3 h.
+WEATHER_STALE_S = 4 * 3600
 # The weather coverage, pnw-v1: Washington, Oregon and Idaho plus about half a degree, inclusive. The Rust twin
 # is climb_weather::coverage::PNW_V1; both must equal "pnw_v1_bounds" in
 # app/rust/fixtures/contracts/weather-window-requests-v1.json.
@@ -187,7 +191,20 @@ def weather_compact(item):
     w = item.get("weather")
     if not isinstance(w, dict):
         return None
-    return {k: w.get(k) for k in ("state", "generated_at", "summary", "error")}
+    return {**{k: w.get(k) for k in ("state", "generated_at", "summary", "error")}, "stalled": weather_stalled(w)}
+def weather_stalled(w, now=None):
+    """True when a pending estimate (WEATHER_PENDING) was last written over WEATHER_STALE_S ago, so its job is lost."""
+    if not isinstance(w, dict) or w.get("state") not in WEATHER_PENDING:
+        return False
+    times = []
+    for key in ("updated_at", "requested_at"):
+        try:
+            times.append(datetime.strptime(w.get(key) or "", "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc))
+        except (TypeError, ValueError):
+            pass
+    if not times:
+        return True
+    return ((now or datetime.now(timezone.utc)) - max(times)).total_seconds() >= WEATHER_STALE_S
 
 
 def weather_coverage(result):

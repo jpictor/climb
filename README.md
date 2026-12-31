@@ -213,7 +213,10 @@ account has a climb on a date.
 1. When the processor stores a READY result (upload, re-analysis, time-zone change), `climb_api/weather_jobs.py`
    sends the climb's time window (no user, climb or position) to the acquire queue, and the user and climb ID to
    the enrich queue with a 2-minute delay. The climb's `weather` becomes QUEUED. A failure to queue only logs a
-   warning; processing never fails because of it.
+   warning; processing never fails because of it. A pending estimate (QUEUED, WAITING_CACHE, PROCESSING) not
+   written to for 4 hours (`service.WEATHER_STALE_S`) counts as lost (a failed send, a rejected or dead-lettered
+   job): the owner's panel says so, stops polling and enables "Refresh estimate", and the sysop backfill re-queues
+   it like any climb without a READY or PARTIAL estimate.
 2. **weather-acquire** (Rust, arm64, internet, no user data) expands the window with the shared Rust planner,
    skips what's cached, and fetches only the planned objects from the three hosts over HTTPS with redirects off.
    It writes them into the cache bucket `climb-weather-cache-<env>-<account>` under route-independent keys.

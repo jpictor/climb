@@ -220,7 +220,8 @@ environment from the command-line phase (git-ignored). Use `app/.venv` (Python 3
     source objects).
   - After a READY result, the processor (`weather_jobs.py`) sends the time window to the acquire queue and
     `{user, climb_id}` to the enrich queue (2 min delay) and sets the climb's weather to QUEUED; a send failure
-    only logs a warning. weather-acquire (internet, no user data) fills the cache; weather-enrich (VPC without
+    only logs a warning. A pending estimate unwritten for 4 h (`WEATHER_STALE_S`) is `stalled`: the owner can
+    refresh it and the sysop backfill re-queues it. weather-acquire (internet, no user data) fills the cache; weather-enrich (VPC without
     NAT, S3/DynamoDB gateway endpoints) reads `results/`, writes `weather-context/<sub>/<id>/<build>.owner.json`
     and `.private.json`, and sets `weather_json` only (IAM attribute condition). It never writes labels, and the
     analyzer, report and conditioning don't read weather.
