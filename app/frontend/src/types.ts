@@ -245,7 +245,96 @@ export interface Climb {
   /** A background re-analysis with the current build: queued, or failed (the climb keeps its results). */
   reanalysis?: { state: 'queued' | 'failed' | 'stalled'; error: string | null; at: string | null } | null
   labels?: Labels | null
+  /** Owner only: the conditions estimate's state (null until one is requested). */
+  weather?: WeatherCompact | null
   metrics: ClimbMetrics | null
+}
+
+/** Conditions estimate states (service.WEATHER_STATES). NOT_REQUESTED is what a null `weather` means. */
+export type WeatherState = 'NOT_REQUESTED' | 'QUEUED' | 'WAITING_CACHE' | 'PROCESSING' | 'READY' | 'PARTIAL' | 'FAILED'
+  | 'STALE' | 'NOT_APPLICABLE' | 'OUTSIDE_COVERAGE'
+export type WeatherAvailability = 'available' | 'partial' | 'unknown'
+export type WeatherConfidence = 'unknown' | 'low' | 'medium' | 'high'
+export type WeatherSource = 'hrrr' | 'snodas' | 'awdb'
+
+export interface WeatherSummary {
+  temperature: WeatherAvailability
+  precipitation: WeatherAvailability
+  wind: WeatherAvailability
+  snow_ground: WeatherAvailability
+  overall_confidence: WeatherConfidence
+}
+
+/** What the climb item says about its estimate (no storage keys). */
+export interface WeatherCompact {
+  state: WeatherState
+  generated_at?: string | null
+  summary?: WeatherSummary | null
+  error?: { code: string; at: string; retryable: boolean } | null
+}
+
+// The owner snapshot mirrors app/rust/fixtures/contracts/weather-snapshot-v1.json (OwnerWeatherSnapshot).
+export interface WeatherProvenance {
+  sources: WeatherSource[]
+  evidence: ('observed' | 'modeled' | 'inferred')[]
+  modeled: boolean
+  filled: boolean
+}
+
+export interface WeatherLayerSegment<T> {
+  start_epoch_s: number
+  end_epoch_s: number
+  value: T
+  confidence: WeatherConfidence
+  reasons: string[]
+  provenance: WeatherProvenance
+}
+
+export interface NumericRange { minimum: number; maximum: number }
+export type PrecipitationKind = 'none' | 'rain' | 'snow' | 'mixed' | 'unknown'
+export type SnowGround = 'likely' | 'possible' | 'unlikely' | 'unknown'
+
+export interface WeatherLayers {
+  temperature_c: WeatherLayerSegment<NumericRange | null>[]
+  wind_kmh: WeatherLayerSegment<NumericRange | null>[]
+  wind_chill_c: WeatherLayerSegment<NumericRange | null>[]
+  precipitation: WeatherLayerSegment<{ amount_mm: number | null; kind: PrecipitationKind }>[]
+  snow_ground: WeatherLayerSegment<SnowGround>[]
+}
+
+/** A snow range the estimate suggests; nothing is labeled until the owner accepts it. */
+export interface WeatherSuggestion {
+  version: 1
+  kind: 'surface_snow'
+  start_epoch_s: number
+  end_epoch_s: number
+  confidence: WeatherConfidence
+  reasons: string[]
+  sources: WeatherSource[]
+}
+
+export interface SourceDescription {
+  source: WeatherSource
+  product: string
+  source_version: string
+  evidence: string[]
+  modeled: boolean
+  native_valid_from: string
+  native_valid_to: string
+  spatial_resolution_m: number | null
+  temporal_resolution_s: number
+  source_age_s: number | null
+  interpolation: string[]
+  limitations: string[]
+}
+
+export interface OwnerWeatherSnapshot {
+  version: 1
+  generated_at: string
+  layers: WeatherLayers
+  suggestions: WeatherSuggestion[]
+  source_summary: Partial<Record<WeatherSource, { available: boolean; modeled: boolean }>>
+  sources: SourceDescription[]
 }
 
 export interface ProfilePoint {

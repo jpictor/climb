@@ -9,10 +9,10 @@ use climb_weather::{
         weather::{ReasonCode, SourceOutcome},
     },
     engine::{
-        DecodedProvenance, DecodedWeatherFields, DepthField, DepthUnit, GridCellWeather,
-        ModelPrecipitation, SourceMetadata, StationPrecipitation, StationSelectionOutcome,
-        StationUnavailable, StationWeatherFields, TemperatureField, TemperatureUnit, TrackInterval,
-        build_from_decoded,
+        DecodedProvenance, DecodedWeatherFields, DepthField, DepthUnit, EngineError,
+        GridCellWeather, ModelPrecipitation, SourceMetadata, StationPrecipitation,
+        StationSelectionOutcome, StationUnavailable, StationWeatherFields, TemperatureField,
+        TemperatureUnit, TrackInterval, build_from_decoded,
     },
     precipitation::ModelPhaseFlags,
     source::{
@@ -632,8 +632,13 @@ fn command_segment(args: &[String]) -> Result<()> {
             awdb: provenance.awdb.map(source_metadata),
         },
     };
-    let snapshot = build_from_decoded(document.generated_at, &track, &fields)
-        .map_err(|_| CliError("segment_failed"))?;
+    let snapshot =
+        build_from_decoded(document.generated_at, &track, &fields).map_err(
+            |error| match error {
+                EngineError::InvalidInterval => CliError("invalid_segment_input"),
+                _ => CliError("segment_failed"),
+            },
+        )?;
     let encoded = serde_json::to_vec_pretty(&snapshot).map_err(|_| CliError("output_encode"))?;
     output::safe_output(&root, "weather-snapshot-v1.json", &encoded).map_err(CliError)?;
     println!("segmentation complete");

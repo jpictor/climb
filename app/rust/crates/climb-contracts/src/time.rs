@@ -168,6 +168,16 @@ impl<'de> Deserialize<'de> for DecimalOne {
     }
 }
 
+/// The earliest UTC epoch second the weather contracts accept (0001-01-01T00:00:00Z).
+pub const MIN_EPOCH_S: i64 = -62_135_596_800;
+/// The latest UTC epoch second the weather contracts accept (9999-12-31T23:59:59Z).
+pub const MAX_EPOCH_S: i64 = 253_402_300_799;
+/// Whether an epoch second lies in the representable contract range, so differences and sums of two
+/// such values never overflow `i64`.
+pub fn epoch_in_range(epoch_s: i64) -> bool {
+    (MIN_EPOCH_S..=MAX_EPOCH_S).contains(&epoch_s)
+}
+
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct EpochSecond(pub i64);

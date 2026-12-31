@@ -128,3 +128,37 @@ fn s3_and_processor_shapes_are_safe_and_exact() {
         serde_json::from_value(conventions["eventbridge_event"].clone()).unwrap();
     assert_eq!(eventbridge.detail.object.key, conventions["raw"]);
 }
+
+#[test]
+fn dot_only_and_unsafe_subjects_are_rejected_in_every_key_and_event() {
+    const ID: &str = "0000000000000000";
+    let long = "a".repeat(128);
+    assert!(raw_key(&long, ID).is_ok());
+    assert!(result_key(&long, ID).is_ok());
+    assert!(raw_key("SYNTHETIC.SUB", ID).is_ok());
+    let too_long = "a".repeat(129);
+    for subject in [".", "..", "", "a/b", "a\\b", "../escape", too_long.as_str()] {
+        assert!(
+            raw_key(subject, ID).is_err(),
+            "raw key accepted {subject:?}"
+        );
+        assert!(
+            result_key(subject, ID).is_err(),
+            "result key accepted {subject:?}"
+        );
+        let event = serde_json::json!({"reprocess": [{"user": subject, "climb_id": ID}]});
+        assert!(
+            serde_json::from_value::<ReprocessEvent>(event).is_err(),
+            "reprocess event accepted {subject:?}"
+        );
+    }
+    for climb_id in ["not-an-id", "000000000000000", "000000000000000A", ".."] {
+        assert!(raw_key("SYNTHETIC_SUB", climb_id).is_err());
+        assert!(result_key("SYNTHETIC_SUB", climb_id).is_err());
+        let event =
+            serde_json::json!({"reprocess": [{"user": "SYNTHETIC_SUB", "climb_id": climb_id}]});
+        assert!(serde_json::from_value::<ReprocessEvent>(event).is_err());
+    }
+    let valid = serde_json::json!({"reprocess": [{"user": "SYNTHETIC_SUB", "climb_id": ID}]});
+    assert!(serde_json::from_value::<ReprocessEvent>(valid).is_ok());
+}

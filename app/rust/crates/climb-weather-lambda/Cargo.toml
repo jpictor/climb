@@ -1,0 +1,35 @@
+[package]
+name = "climb-weather-lambda"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-config.workspace = true
+aws-sdk-dynamodb.workspace = true
+aws-sdk-s3.workspace = true
+aws_lambda_events.workspace = true
+climb-weather = { path = "../climb-weather" }
+lambda_runtime.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
+tar.workspace = true
+
+[[bin]]
+name = "weather-acquire"
+path = "src/bin/weather-acquire.rs"
+
+[[bin]]
+name = "weather-enrich"
+path = "src/bin/weather-enrich.rs"

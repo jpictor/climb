@@ -21,7 +21,7 @@ use crate::{
 use climb_contracts::{
     Version1,
     cache::Sha256,
-    time::{DecimalOne, EpochSecond, UtcInstant},
+    time::{DecimalOne, EpochSecond, UtcInstant, epoch_in_range},
     weather::{
         AlignmentMethod, Confidence, EvidenceStatus, LayerProvenance, LayerSegment, NumericRange,
         OwnerWeatherSnapshot, PrecipitationKind, PrecipitationValue, PrivateLayerSource,
@@ -164,7 +164,11 @@ impl StationWeatherFields {
         coverage_start_epoch_s: i64,
         coverage_end_epoch_s: i64,
     ) -> Result<Self, EngineError> {
-        if station_id.is_empty() || coverage_start_epoch_s >= coverage_end_epoch_s {
+        if station_id.is_empty()
+            || coverage_start_epoch_s >= coverage_end_epoch_s
+            || !epoch_in_range(coverage_start_epoch_s)
+            || !epoch_in_range(coverage_end_epoch_s)
+        {
             return Err(EngineError::InvalidInterval);
         }
         let mut temperature_c = Vec::new();
@@ -217,15 +221,20 @@ impl StationWeatherFields {
         let mut precipitation = increments
             .iter()
             .filter(|increment| increment.station_id == station_id)
-            .map(|increment| IntervalValue {
-                start_epoch_s: increment.utc_epoch_second - 3_600,
-                end_epoch_s: increment.utc_epoch_second,
-                value: StationPrecipitation {
-                    amount_mm: increment.amount_mm,
-                    reset: increment.reset,
-                },
+            .map(|increment| {
+                Ok(IntervalValue {
+                    start_epoch_s: increment
+                        .utc_epoch_second
+                        .checked_sub(3_600)
+                        .ok_or(EngineError::InvalidInterval)?,
+                    end_epoch_s: increment.utc_epoch_second,
+                    value: StationPrecipitation {
+                        amount_mm: increment.amount_mm,
+                        reset: increment.reset,
+                    },
+                })
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>, EngineError>>()?;
         precipitation.sort_by_key(|value| value.start_epoch_s);
         Ok(Self {
             station_id: station_id.to_owned(),
@@ -311,6 +320,7 @@ pub fn build_from_decoded(
     track: &[TrackInterval],
     fields: &DecodedWeatherFields,
 ) -> Result<PrivateWeatherSnapshot, EngineError> {
+    validate_epochs(track, fields)?;
     validate_provenance(&fields.provenance)?;
     validate_station_selections(track, fields)?;
     let track = split_precipitation_boundaries(track, fields)?;
@@ -321,7 +331,7 @@ pub fn build_from_decoded(
     let mut previous_end = None;
     for interval in &track {
         validate_track_interval(interval, previous_end)?;
-        let midpoint = interval.start_epoch_s + (interval.end_epoch_s - interval.start_epoch_s) / 2;
+        let midpoint = midpoint_epoch(interval.start_epoch_s, interval.end_epoch_s)?;
         let cell = fields.cells.get(&interval.hrrr_cell_id);
         let snodas_field = fields.snodas_cells.get(&interval.snodas_cell_id);
         let station = interval
@@ -394,6 +404,55 @@ pub fn build_from_decoded(
     })
 }
 
+/// Rejects any track or source time outside the contract range before any arithmetic, so the
+/// sums and differences below cannot overflow.
+fn validate_epochs(
+    track: &[TrackInterval],
+    fields: &DecodedWeatherFields,
+) -> Result<(), EngineError> {
+    fn timed(samples: &[TimedValue]) -> bool {
+        samples.iter().all(|sample| epoch_in_range(sample.epoch_s))
+    }
+    fn intervals<T>(values: &[IntervalValue<T>]) -> bool {
+        values
+            .iter()
+            .all(|value| epoch_in_range(value.start_epoch_s) && epoch_in_range(value.end_epoch_s))
+    }
+    let track_valid = track.iter().all(|interval| {
+        epoch_in_range(interval.start_epoch_s) && epoch_in_range(interval.end_epoch_s)
+    });
+    let cells_valid = fields.cells.values().all(|cell| {
+        timed(&cell.temperature.samples)
+            && timed(&cell.wind_u_mps)
+            && timed(&cell.wind_v_mps)
+            && intervals(&cell.precipitation)
+            && timed(&cell.hrrr_snow_depth.samples)
+    });
+    let snodas_valid = fields
+        .snodas_cells
+        .values()
+        .all(|field| timed(&field.samples));
+    let stations_valid = fields.stations.values().all(|station| {
+        timed(&station.temperature_c)
+            && intervals(&station.precipitation)
+            && timed(&station.snow_depth_mm)
+            && station.unavailable.iter().all(|outcome| {
+                epoch_in_range(outcome.start_epoch_s) && epoch_in_range(outcome.end_epoch_s)
+            })
+    });
+    if track_valid && cells_valid && snodas_valid && stations_valid {
+        Ok(())
+    } else {
+        Err(EngineError::InvalidInterval)
+    }
+}
+
+fn midpoint_epoch(start_epoch_s: i64, end_epoch_s: i64) -> Result<i64, EngineError> {
+    let start = i128::from(start_epoch_s);
+    let midpoint = start + (i128::from(end_epoch_s) - start) / 2;
+    i64::try_from(midpoint).map_err(|_| EngineError::InvalidInterval)
+}
+
 fn split_precipitation_boundaries(
     track: &[TrackInterval],
     fields: &DecodedWeatherFields,
@@ -451,9 +510,14 @@ fn split_precipitation_boundaries(
             }
         }
         let boundaries = boundaries.into_iter().collect::<Vec<_>>();
-        let duration = (interval.end_epoch_s - interval.start_epoch_s) as f64;
+        let duration = interval
+            .end_epoch_s
+            .checked_sub(interval.start_epoch_s)
+            .ok_or(EngineError::InvalidInterval)? as f64;
         for (index, pair) in boundaries.windows(2).enumerate() {
-            let fraction = |epoch_s: i64| (epoch_s - interval.start_epoch_s) as f64 / duration;
+            let fraction = |epoch_s: i64| {
+                (i128::from(epoch_s) - i128::from(interval.start_epoch_s)) as f64 / duration
+            };
             let distance = |epoch_s: i64| {
                 interval.start_distance_m
                     + (interval.end_distance_m - interval.start_distance_m) * fraction(epoch_s)
@@ -498,7 +562,10 @@ fn validate_track_interval(
     interval: &TrackInterval,
     previous_end: Option<i64>,
 ) -> Result<(), EngineError> {
-    if interval.start_epoch_s >= interval.end_epoch_s {
+    if interval.start_epoch_s >= interval.end_epoch_s
+        || !epoch_in_range(interval.start_epoch_s)
+        || !epoch_in_range(interval.end_epoch_s)
+    {
         return Err(EngineError::InvalidInterval);
     }
     let station_context_valid = match (
@@ -1955,7 +2022,7 @@ fn source_age(
                             && epoch_s < outcome.end_epoch_s
                             && station_element_matches(kind, outcome.element)
                     })
-                    .filter_map(|outcome| u32::try_from(epoch_s - outcome.start_epoch_s).ok())
+                    .filter_map(|outcome| age_seconds(epoch_s, outcome.start_epoch_s))
                     .max()
             })
         }),
@@ -1968,14 +2035,20 @@ fn timed_age(samples: &[TimedValue], epoch_s: i64) -> Option<u32> {
         .filter(|sample| sample.epoch_s <= epoch_s)
         .map(|sample| sample.epoch_s)
         .max()
-        .and_then(|native| u32::try_from(epoch_s - native).ok())
+        .and_then(|native| age_seconds(epoch_s, native))
 }
 
 fn interval_age<T>(samples: &[IntervalValue<T>], epoch_s: i64) -> Option<u32> {
     samples
         .iter()
         .find(|sample| sample.start_epoch_s <= epoch_s && epoch_s < sample.end_epoch_s)
-        .and_then(|sample| u32::try_from(epoch_s - sample.start_epoch_s).ok())
+        .and_then(|sample| age_seconds(epoch_s, sample.start_epoch_s))
+}
+
+fn age_seconds(epoch_s: i64, native_epoch_s: i64) -> Option<u32> {
+    epoch_s
+        .checked_sub(native_epoch_s)
+        .and_then(|age| u32::try_from(age).ok())
 }
 
 fn max_age(left: Option<u32>, right: Option<u32>) -> Option<u32> {

@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { api } from '../api'
 import type {
-  BaseTerrainKind, Climb, ClimbDetail, Effort, Footwear, LabelKind, LabelLayer, LabelsInput, Segment, SurfaceKind,
-  TerrainKind, TravelModeKind,
+  BaseTerrainKind, Climb, ClimbDetail, Effort, Footwear, LabelKind, LabelLayer, LabelsInput, OwnerWeatherSnapshot, Segment,
+  SurfaceKind, SurfaceSegment, TerrainKind, TravelModeKind, WeatherSuggestion,
 } from '../types'
 import {
   EFFORT_LABEL, FOOTWEAR_LABEL, LAYER_LABEL, LAYER_TOOLS, TOOL_INFO, WAY_LABEL, type LayerReview,
   type LayerTool, type LayeredSegments, type Way, ascentShares, ascentStartIndex, choosePass, clip, clockAt, indexAt,
-  intervalKinds, migrateLegacySnow, mirrorToDescent, paint, pointEpoch, rounded, topIndex, wayOf,
+  intervalKinds, migrateLegacySnow, mirrorToDescent, normalize, paint, pointEpoch, rounded, topIndex, wayOf,
 } from '../terrain'
+import {
+  CONFIDENCE_LABEL, SOURCE_LABEL, WEATHER_HAS_SNAPSHOT, WEATHER_LAYER_LABEL, type SurfaceDiff, type WeatherView,
+  diffSurface, styleOf, suggestionsToSurface, weatherValues,
+} from '../weather'
 import { fmtHours, fmtInt } from '../util'
 import { TerrainProfile } from './TerrainProfile'
 import { TrackMap } from './TrackMap'
@@ -19,7 +23,24 @@ const LAYERS: LabelLayer[] = ['terrain', 'surface', 'travel_mode']
 
 type SaveState = 'saved' | 'pending' | 'saving' | 'error'
 interface EditState { segments: LayeredSegments; reviewed: LayerReview }
-interface Props { climb: Climb; detail: ClimbDetail; onSaved: (c: Climb) => void }
+interface Props {
+  climb: Climb
+  detail: ClimbDetail
+  onSaved: (c: Climb) => void
+  /** Owner only: the conditions estimate drawn under the labels, and its snow suggestions. */
+  weather?: WeatherView
+  onLoadWeather?: () => Promise<OwnerWeatherSnapshot | null>
+}
+interface AcceptPreview {
+  suggestions: WeatherSuggestion[]
+  proposed: SurfaceSegment[]
+  diff: SurfaceDiff
+  markDone: boolean
+  saving: boolean
+  error: string | null
+}
+const PREVIEW_STALE = 'Labels changed since this preview; reload the page.'
+const pct = (x: number) => `${Math.round(x * 100)}%`
 
 const layerDefault = (layer: LabelLayer, reviewed: boolean) => reviewed
   ? ({ terrain: 'Trail', surface: 'No snow', travel_mode: 'On foot' } as const)[layer]
@@ -31,7 +52,7 @@ const toolKind = (tool: LayerTool): LabelKind | null =>
   tool === 'trail' || tool === 'no-snow' || tool === 'on-foot' ? null : tool
 
 /** Three independent timestamp layers with one ordered autosave stream. */
-export function TerrainEditor({ climb, detail, onSaved }: Props) {
+export function TerrainEditor({ climb, detail, onSaved, weather, onLoadWeather }: Props) {
   const points = detail.profile
   const start = detail.start_epoch as number
   const end = detail.end_epoch ?? pointEpoch(start, points[points.length - 1])
@@ -59,7 +80,23 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
   const [rowHover, setRowHover] = useState<[number, number] | null>(null)
   const [history, setHistory] = useState<EditState[]>([])
   const [save, setSave] = useState<{ state: SaveState; error?: string }>({ state: 'saved' })
+  const [accept, setAccept] = useState<AcceptPreview | null>(null)
+  const [acceptLoading, setAcceptLoading] = useState(false)
   const profileSummaryId = useId()
+  const acceptHeading = useRef<HTMLHeadingElement>(null)
+
+  // The estimate overlay: only what the owner chose to show, never part of the labels.
+  const shown = weather?.show && weather.snapshot ? weather : null
+  const weatherLayer = shown?.layer
+  const weatherVals = useMemo(() => shown ? weatherValues(points, start, shown.snapshot as OwnerWeatherSnapshot, shown.layer) : undefined,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [points, start, shown?.snapshot, weatherLayer])
+  const mapWeather = useMemo(() => weatherVals && weatherLayer ? {
+    values: weatherVals, label: WEATHER_LAYER_LABEL[weatherLayer],
+    style: (v: string) => { const st = styleOf(weatherLayer, v); return { color: st.color, weight: 16, opacity: .42, dashArray: st.dash } },
+  } : undefined, [weatherVals, weatherLayer])
+  const weatherFill = useCallback((v: string) => styleOf(weatherLayer ?? 'snow', v).color, [weatherLayer])
+  const weatherText = useCallback((v: string | null) => v == null ? 'none' : styleOf(weatherLayer ?? 'snow', v).label, [weatherLayer])
 
   const baseKinds = useMemo(() => intervalKinds(points, edit.segments.terrain, start) as (TerrainKind | null)[], [points, edit.segments.terrain, start])
   const surfaceKinds = useMemo(() => intervalKinds(points, edit.segments.surface, start), [points, edit.segments.surface, start])
@@ -82,7 +119,8 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
       ...(p.hr != null ? [`${p.hr} bpm`] : []), `${p.d.toFixed(1)} mi`,
       markedLabel('terrain', baseKinds[n], edit.reviewed.terrain),
       markedLabel('surface', surfaceKinds[n], edit.reviewed.surface),
-      markedLabel('travel_mode', travelKinds[n], edit.reviewed.travel_mode)].join(' · ')
+      markedLabel('travel_mode', travelKinds[n], edit.reviewed.travel_mode),
+      ...(weatherVals ? [`Estimate: ${weatherText(weatherVals[n] ?? null)}`] : [])].join(' · ')
   }
 
   const payload = useMemo<LabelsInput>(() => ({
@@ -94,8 +132,13 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
   const key = JSON.stringify(payload)
   // The pure legacy migration is the initial local state and therefore does not save by itself.
   const savedKey = useRef(key)
+  // The server's labels.updated_at as of the editor's last save: the accept preview checks it before writing.
+  const savedAt = useRef(climb.labels?.updated_at ?? null)
+  const flushNow = useRef(false)
   const latest = useRef({ key, payload })
   latest.current = { key, payload }
+  const editRef = useRef(edit)
+  editRef.current = edit
   const chain = useRef<Promise<void>>(Promise.resolve())
   const alive = useRef(true)
 
@@ -107,6 +150,7 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
       try {
         const r = await api.putLabels(climb.id, body)
         savedKey.current = k
+        savedAt.current = r.climb.labels?.updated_at ?? null
         if (alive.current) { onSaved(r.climb); setSave({ state: latest.current.key === k ? 'saved' : 'pending' }) }
       } catch (e) {
         if (alive.current) setSave({ state: 'error', error: e instanceof Error ? e.message : String(e) })
@@ -116,6 +160,7 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
   }, [climb.id, onSaved])
   useEffect(() => {
     if (key === savedKey.current) return
+    if (flushNow.current) { flushNow.current = false; void flush(); return }
     setSave((s) => s.state === 'saving' ? s : { state: 'pending' })
     const t = window.setTimeout(() => void flush(), SAVE_DELAY_MS)
     return () => window.clearTimeout(t)
@@ -158,6 +203,56 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(tag)) { e.preventDefault(); undo() }
   }
 
+  // Accept suggested snow ranges: a preview first; only "Save confirmed labels" writes, and only the snow cover layer.
+  const loadedSuggestions = weather?.snapshot ? suggestionsToSurface(weather.snapshot.suggestions, start, end).length : null
+  const canLoadSuggestions = !!onLoadWeather && WEATHER_HAS_SNAPSHOT.includes(climb.weather?.state ?? 'NOT_REQUESTED')
+  const acceptEnabled = save.state === 'saved' && !accept && !acceptLoading
+    && (loadedSuggestions == null ? canLoadSuggestions : loadedSuggestions > 0)
+  const acceptTitle = loadedSuggestions === 0 ? 'The conditions estimate suggests no snow ranges for this climb.'
+    : loadedSuggestions == null && !canLoadSuggestions ? 'This climb has no conditions estimate yet.'
+      : save.state !== 'saved' ? 'Wait until your changes are saved.' : 'Preview the snow ranges the conditions estimate suggests.'
+  const openAccept = async () => {
+    let snapshot = weather?.snapshot ?? null
+    if (!snapshot && onLoadWeather) {
+      setAcceptLoading(true)
+      try { snapshot = await onLoadWeather() } catch (e) { setSave({ state: 'error', error: e instanceof Error ? e.message : String(e) }) } finally { setAcceptLoading(false) }
+    }
+    if (!snapshot) return
+    const proposed = suggestionsToSurface(snapshot.suggestions, start, end)
+    setAccept({ suggestions: snapshot.suggestions, proposed, diff: diffSurface(points, start, editRef.current.segments.surface, proposed),
+      markDone: false, saving: false, error: null })
+  }
+  useEffect(() => { if (accept && !accept.saving) acceptHeading.current?.focus() }, [accept != null])  // eslint-disable-line react-hooks/exhaustive-deps
+  const saveAccept = async () => {
+    if (!accept) return
+    setAccept({ ...accept, saving: true, error: null })
+    try {
+      await chain.current
+      const r = await api.getClimb(climb.id)
+      const cur = editRef.current
+      if ((r.climb.labels?.updated_at ?? null) !== savedAt.current || latest.current.key !== savedKey.current
+        || JSON.stringify(normalize(cur.segments.surface)) !== JSON.stringify(accept.diff.unchanged)) {
+        setAccept((a) => a && { ...a, saving: false, error: PREVIEW_STALE })
+        return
+      }
+      flushNow.current = true
+      setHistory((h) => [...h.slice(-(UNDO_DEPTH - 1)), cur])
+      setEdit({ segments: { ...cur.segments, surface: normalize([...cur.segments.surface, ...accept.proposed]) },
+        reviewed: accept.markDone ? { ...cur.reviewed, surface: true } : cur.reviewed })
+      setAccept(null)
+    } catch (e) {
+      setAccept((a) => a && { ...a, saving: false, error: e instanceof Error ? e.message : String(e) })
+    }
+  }
+  const rangeText = (s: SurfaceSegment) => {
+    const a = indexAt(points, start, s.t0), b = indexAt(points, start, s.t1), pa = points[a], pb = points[b]
+    return `${clockAt(detail.start_local, pa)}–${clockAt(detail.start_local, pb)} · ${fmtInt(pa.e)} → ${fmtInt(pb.e)} ft · ${Math.max(0, pb.d - pa.d).toFixed(2)} mi`
+  }
+  const suggestionAt = (s: SurfaceSegment) => {
+    const mid = (s.t0 + s.t1) / 2
+    return accept?.suggestions.find((x) => x.start_epoch_s <= mid && mid <= x.end_epoch_s)
+  }
+
   const preview: [number, number] | null = pending != null && cursor != null ? [pending, cursor] : rowHover
   const pp = pending != null ? points[pending] : null
   const layerSummary = (layer: LabelLayer) => {
@@ -196,7 +291,35 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
         {active !== 'travel_mode' && <button type="button" onClick={copyDown} disabled={!canMirror || !activeSegments.length}
           title="Copy this active layer from the way up onto matching parts of the descent.">Copy to the way down</button>}
         <button type="button" onClick={clearAll} disabled={!activeSegments.length}>Clear layer</button>
+        {active === 'surface' && <button type="button" onClick={() => void openAccept()} disabled={!acceptEnabled} title={acceptTitle}>
+          {acceptLoading ? 'Loading suggestions…' : 'Accept suggested snow ranges'}</button>}
       </div>
+
+      {accept && <div className="accept-sheet" role="dialog" aria-modal="false" aria-labelledby="accept-h">
+        <h3 id="accept-h" ref={acceptHeading} tabIndex={-1}>Accept suggested snow ranges</h3>
+        <p className="muted small">The conditions estimate suggests snow on the ground in these ranges (medium or high confidence).
+          Nothing is saved until you choose "Save confirmed labels", and only the snow cover layer changes.</p>
+        <p>Snow share of ascent moving time: <b>{pct(accept.diff.shareBefore)}</b> now, <b>{pct(accept.diff.shareAfter)}</b> after.</p>
+        <h4>Added ({accept.diff.added.length})</h4>
+        {accept.diff.added.length ? <ul className="accept-list">{accept.diff.added.map((s) => {
+          const g = suggestionAt(s)
+          return <li key={`a${s.t0}`}><span>{rangeText(s)}</span>
+            <small>{g ? `${g.sources.map((x) => SOURCE_LABEL[x]).join(', ')} · ${CONFIDENCE_LABEL[g.confidence]}` : 'estimate'}</small></li>
+        })}</ul> : <p className="muted small">Every suggested range is already marked as snow.</p>}
+        <h4>Your snow ranges, kept ({accept.diff.unchanged.length})</h4>
+        {accept.diff.unchanged.length ? <ul className="accept-list">{accept.diff.unchanged.map((s) =>
+          <li key={`u${s.t0}`}><span>{rangeText(s)}</span><small>your mark</small></li>)}</ul>
+          : <p className="muted small">No snow marked yet.</p>}
+        <label className="check"><input type="checkbox" checked={accept.markDone} onChange={(e) => setAccept({ ...accept, markDone: e.target.checked })} />
+          Mark the snow layer done: everything unmarked is not snow-covered</label>
+        {accept.error && <div className="error" role="alert">{accept.error}</div>}
+        <div className="sheet-actions">
+          <button type="button" onClick={() => setAccept(null)} disabled={accept.saving}>Cancel</button>
+          <button type="button" className="primary" onClick={() => void saveAccept()}
+            disabled={accept.saving || !!accept.error || (!accept.diff.added.length && !accept.markDone)}>
+            {accept.saving ? 'Checking…' : 'Save confirmed labels'}</button>
+        </div>
+      </div>}
 
       <div className="pendingbar" aria-live="polite">
         {pp ? <><span>{TOOL_INFO[tool].label} starts at <b>{clockAt(detail.start_local, pp)}</b> · {fmtInt(pp.e)} ft. Pick where it ends.</span>
@@ -209,13 +332,14 @@ export function TerrainEditor({ climb, detail, onSaved }: Props) {
           <button type="button" aria-pressed={way === 'down'} onClick={() => setWay('down')}>Way down</button></span>}
       </div>
 
-      <TrackMap points={points} kinds={baseKinds} surfaceKinds={surfaceKinds} travelKinds={travelKinds} reviewed={edit.reviewed} highlight={preview}
+      <TrackMap points={points} kinds={baseKinds} surfaceKinds={surfaceKinds} travelKinds={travelKinds} reviewed={edit.reviewed} highlight={preview} weather={mapWeather}
         cursor={cursor} pending={pending} onHover={setHover} onPick={(passes) => onPick(choose(passes))} choose={choose} describe={describe} />
       <p id={profileSummaryId} className="chart-summary">{allSummary}.</p>
       <TerrainProfile points={points} kinds={baseKinds} surfaceKinds={surfaceKinds} travelKinds={travelKinds} reviewed={edit.reviewed}
         startLocal={detail.start_local} cursor={cursor} ghosts={ghosts} pending={pending} highlight={preview}
         onHover={(i) => setHover(i == null ? null : [i])} onPick={onPick} onRange={markRange}
-        onCancel={() => setPending(null)} descriptionId={profileSummaryId} />
+        onCancel={() => setPending(null)} descriptionId={profileSummaryId}
+        weatherValues={weatherVals} weatherFill={weatherFill} weatherText={weatherText} />
 
       <div className="layer-review">
         <label className="check"><input type="checkbox" checked={edit.reviewed[active]} onChange={(e) => setReviewed(e.target.checked)} />

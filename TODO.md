@@ -1,28 +1,5 @@
 # TODO
 
-## Rust weather core (R0/R1), open review findings
-
-The R0/R1 slice in `app/rust/` passed ten fix-and-review rounds but is not approved. The last independent
-review left these two findings; the review itself is in the maintainer's private archive
-(`climb-private/agents-archive/rust-weather-core-assets/reviews/independent-review.txt`). Both are about
-rejecting malformed input safely; neither affects real GPX tracks. Fix both before Stage R2 (deploying the
-weather Lambdas to dev).
-
-1. **Dot-only subjects in storage keys.** `valid_subject` in `app/rust/crates/climb-contracts/src/compat.rs`
-   accepts a subject of exactly `.` or `..`, so `raw_key` and `result_key` build keys like `raw/../<id>.gpx`, and
-   `ReprocessEvent` accepts the same subject. S3 stores these as literal names, but a filesystem store could read
-   them as parent-directory traversal. Reject `.` and `..`, and add tests for raw, result and reprocess keys.
-
-2. **Epoch arithmetic overflow.** The segment input accepts any `i64` epoch and only checks that start is before
-   end. An interval from `i64::MIN` to `i64::MAX` passes, then overflows the midpoint, duration, gap,
-   interpolation and age calculations (`engine.rs`, `alignment.rs`, `segment.rs`): a panic in debug builds,
-   silent wrapping in release builds. Validate the representable range, use checked arithmetic, return a
-   structured error (`invalid_segment_input` or `segment_failed`), and test both `i64` extremes in debug and
-   release modes.
-
-Gate after fixing: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
-`cargo test --workspace`, release build, aarch64 check, the fixture scan, then an independent re-review.
-
 ## Pipeline IAM hardening
 
 The GitHub release roles (`app/infra/github-deploy-roles.yaml`, README "Continuous delivery") are scoped to
@@ -61,3 +38,20 @@ opens to more users.
    checked (code audit finding CODE-002).
 6. **Data export:** a download of everything the site holds for an account.
 7. **Consent at sign-up** for processing health data, and an updated privacy policy to match.
+## Weather
+1. **Same-day SNOTEL needs a refresh:** SNOTEL days are cached only once final (32 h after 00:00 UTC), so a climb
+   uploaded the same day gets its estimate without station data. The owner's "Refresh estimate" adds it later;
+   an automatic re-enrichment once the day is final would remove that step.
+2. **HGT oracle:** the HRRR surface-height decoding has no retained public fixture or numerical oracle (the fixture
+   size cap rules one out). Production relies on the decoder's range check and grid validation only.
+3. **NCEI:** deferred; only its contract and cache key exist.
+## Better weather estimates
+Ideas from planning (Jay); none of it is in the first weather release's scope.
+1. **Snow surface estimates** (crust, slush, powder, refreeze) from 48-72 h of history before each climb:
+   temperature, precipitation and precipitation type every 3 h.
+2. **Alaska coverage:** HRRR-Alaska, IMS and VIIRS/MODIS snow cover, Alaska SNOTEL.
+3. **RTMA/URMA** as the source for past weather.
+4. **Satellite snow cover** as a check on the snow line.
+5. **The Randolph Glacier Inventory** to separate glaciers from seasonal snow.
+6. **Lower-48 coverage:** HRRR and SNODAS for the whole contiguous US, SNOTEL where stations exist. Today climbs
+   outside pnw-v1 (Washington, Oregon and Idaho plus about half a degree) get OUTSIDE_COVERAGE.

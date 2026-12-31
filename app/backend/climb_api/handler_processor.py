@@ -5,6 +5,7 @@ Triggered by:
 - EventBridge "Object Created" events for raw/<user>/<climb_id>.gpx
 - async invokes from the API and the re-analysis function (lambda_jobs.py):
   {"reprocess": [{"user": ..., "climb_id": ...}]}
+Each climb it analyzes is then queued for its conditions estimate (weather_jobs.py).
 Each climb's status at the start decides how a failure shows (service.process): a READY climb being
 re-analyzed keeps its results.
 """
@@ -15,12 +16,15 @@ from urllib.parse import unquote_plus
 
 from .service import ClimbService, check_climb_id, check_user, parse_object_key
 from .storage_aws import AwsStore
+from .weather_jobs import WeatherJobs
 
 logging.getLogger().setLevel(logging.INFO)
 log = logging.getLogger("climb_api")
 
 _store = AwsStore(os.environ["TABLE_NAME"], os.environ["BUCKET_NAME"])
-_service = ClimbService(_store, reprocess_async=lambda user, ids: None)
+_weather = (WeatherJobs(os.environ["ACQUIRE_QUEUE_URL"], os.environ["ENRICH_QUEUE_URL"])
+            if os.environ.get("ACQUIRE_QUEUE_URL") and os.environ.get("ENRICH_QUEUE_URL") else None)
+_service = ClimbService(_store, reprocess_async=lambda user, ids: None, weather_jobs=_weather)
 
 
 def _jobs(event):

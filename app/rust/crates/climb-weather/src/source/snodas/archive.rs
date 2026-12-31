@@ -191,7 +191,13 @@ impl SnodasDecoder {
             if name.contains("ssmv") && !name.contains(variable.product_code()) {
                 continue;
             }
-            if name.ends_with(".hdr") || name.ends_with(".hdr.gz") {
+            // NSIDC's G02158 archives carry the NOHRSC header as `.txt.gz`; `.hdr` is the
+            // older name of the same text header.
+            if name.ends_with(".hdr")
+                || name.ends_with(".hdr.gz")
+                || name.ends_with(".txt")
+                || name.ends_with(".txt.gz")
+            {
                 if header.is_some() {
                     return Err(SnodasError::HeaderMember);
                 }

@@ -49,8 +49,9 @@ def build(data_dir, port):
     def reanalyze_async(only_outdated):   # the re-analysis function's job, in a thread
         threading.Thread(target=service.queue_reanalysis, args=(only_outdated,), daemon=True).start()
 
+    # No weather functions locally: climbs get no conditions estimate, and asking for one answers 503.
     service = ClimbService(store, reprocess_async, system={"environment": "local", "data_dir": str(data_dir)},
-                           reanalyze_async=reanalyze_async)
+                           reanalyze_async=reanalyze_async, weather_jobs=None)
     return store, service
 
 

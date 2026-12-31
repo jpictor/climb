@@ -35,9 +35,7 @@ impl SnodasHeader {
         if !scale.is_finite() || scale <= 0.0 || scale > 1_000.0 {
             return Err(SnodasError::InvalidScale);
         }
-        let no_data = required_any(&values, &["no_data", "no_data_value"])?
-            .parse::<i16>()
-            .map_err(|_| SnodasError::InvalidMask)?;
+        let no_data = parse_no_data(required_any(&values, &["no_data", "no_data_value"])?)?;
         let valid_at = parse_valid_at(&values)?;
         if let Some(product) = values.get("product")
             && product != "G02158"
@@ -95,9 +93,49 @@ fn parse_scale(values: &BTreeMap<String, String>) -> Result<f64, SnodasError> {
     Ok(1.0 / divisor)
 }
 
+/// The mask value, written as an integer or as a float with an integral value
+/// (`-9999.00000000000` in the provider's headers).
+fn parse_no_data(value: &str) -> Result<i16, SnodasError> {
+    if let Ok(value) = value.parse::<i16>() {
+        return Ok(value);
+    }
+    let value = value.parse::<f64>().map_err(|_| SnodasError::InvalidMask)?;
+    if value.is_finite()
+        && value.fract() == 0.0
+        && (f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(&value)
+    {
+        Ok(value as i16)
+    } else {
+        Err(SnodasError::InvalidMask)
+    }
+}
+
 fn parse_valid_at(values: &BTreeMap<String, String>) -> Result<UtcInstant, SnodasError> {
     if let Some(date) = values.get("valid_date") {
         return UtcInstant::parse(format!("{date}T06:00:00Z"))
+            .map_err(|_| SnodasError::InvalidHeader);
+    }
+    // The provider's headers give the analysis time as separate start fields.
+    if let Some(year) = values.get("start_year") {
+        let part = |key: &str| -> Result<u32, SnodasError> {
+            values
+                .get(key)
+                .ok_or(SnodasError::InvalidHeader)?
+                .parse::<u32>()
+                .map_err(|_| SnodasError::InvalidHeader)
+        };
+        let year = year
+            .parse::<u32>()
+            .map_err(|_| SnodasError::InvalidHeader)?;
+        let (month, day, hour) = (
+            part("start_month")?,
+            part("start_day")?,
+            part("start_hour")?,
+        );
+        if hour != 6 {
+            return Err(SnodasError::InvalidHeader);
+        }
+        return UtcInstant::parse(format!("{year:04}-{month:02}-{day:02}T06:00:00Z"))
             .map_err(|_| SnodasError::InvalidHeader);
     }
     let source = required_any(values, &["data_start_date", "data_start_time"])?;

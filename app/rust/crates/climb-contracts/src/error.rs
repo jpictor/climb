@@ -16,4 +16,8 @@ pub enum ContractError {
     InvalidStorageKey,
     #[error("segment end must be after segment start")]
     InvalidSegment,
+    #[error("time window must lie in the contract range, end after start, at most 48 hours")]
+    InvalidWindow,
+    #[error("acquisition message kind and fields do not match")]
+    InvalidAcquisitionMessage,
 }

@@ -25,16 +25,21 @@ export interface TerrainProfileProps {
   onCancel: () => void
   descriptionId?: string
   readOnly?: boolean
+  /** Owner only: a conditions-estimate strip under the label strips (one category per interval, null: none). */
+  weatherValues?: (string | null)[]
+  weatherFill?: (value: string) => string
+  weatherText?: (value: string | null) => string
 }
 
 /** Elevation over time with a base strip and independent snow/snowshoe strips for owners. */
 export function TerrainProfile(props: TerrainProfileProps) {
-  const { points, kinds, surfaceKinds, travelKinds, reviewed, startLocal, cursor, pending, highlight, ghosts = [] } = props
+  const { points, kinds, surfaceKinds, travelKinds, reviewed, startLocal, cursor, pending, highlight, ghosts = [],
+    weatherValues, weatherFill } = props
   const svgRef = useRef<SVGSVGElement>(null)
   const drag = useRef<{ x0: number; i0: number; moved: boolean } | null>(null)
   const [dragRange, setDragRange] = useState<[number, number] | null>(null)
   const patternId = useId().replace(/:/g, '')
-  const stripCount = 1 + (surfaceKinds ? 1 : 0) + (travelKinds ? 1 : 0)
+  const stripCount = 1 + (surfaceKinds ? 1 : 0) + (travelKinds ? 1 : 0) + (weatherValues ? 1 : 0)
   const stripHeight = stripCount * STRIP
 
   const g = useMemo(() => {
@@ -88,11 +93,20 @@ export function TerrainProfile(props: TerrainProfileProps) {
       out.push(...runRects(surfaceKinds, y, (k) => k === 'snow' ? `url(#snow-${patternId})` : reviewed.surface ? '#263442' : unknown, 1))
       y += STRIP
     }
-    if (travelKinds) out.push(...runRects(travelKinds, y, (k) => k === 'snowshoes' ? `url(#shoe-${patternId})` : reviewed.travel_mode ? '#263442' : unknown, 1))
+    if (travelKinds) {
+      out.push(...runRects(travelKinds, y, (k) => k === 'snowshoes' ? `url(#shoe-${patternId})` : reviewed.travel_mode ? '#263442' : unknown, 1))
+      y += STRIP
+    }
+    if (weatherValues && weatherFill) {
+      // The estimate strip: category colors under a hatch that marks it as an estimate, labeled in the margin.
+      out.push(...runRects(weatherValues, y, (v) => v == null ? '#0c1520' : weatherFill(v), .9))
+      out.push(<rect key="estimate-hatch" x={ML} y={y} width={W - ML - MR} height={STRIP} fill={`url(#estimate-${patternId})`} />)
+      out.push(<text key="estimate-label" x={ML - 6} y={y + STRIP - 1} textAnchor="end" fill="#8aa0b4" fontSize="9">Estimate</text>)
+    }
     return out
     // runRects is intentionally local: X and the exact layer arrays define the drawing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [points, kinds, surfaceKinds, travelKinds, reviewed, X, stripHeight, patternId])
+  }, [points, kinds, surfaceKinds, travelKinds, reviewed, X, stripHeight, patternId, weatherValues, weatherFill])
 
   if (points.length < 2) return null
 
@@ -148,6 +162,7 @@ export function TerrainProfile(props: TerrainProfileProps) {
   const layers = hp ? [base,
     ...(surfaceKinds ? [surfaceKinds[n] === 'snow' ? 'Snow cover' : reviewed.surface ? 'No snow' : 'Snow cover unknown'] : []),
     ...(travelKinds ? [travelKinds[n] === 'snowshoes' ? 'Snowshoes' : reviewed.travel_mode ? 'On foot' : 'Travel mode unknown'] : []),
+    ...(weatherValues && props.weatherText ? [`Estimate: ${props.weatherText(weatherValues[n] ?? null)}`] : []),
   ] : []
   const tip = hp ? [WAY_LABEL[wayOf(hp)], clockAt(startLocal, hp), hp.e != null ? `${hp.e.toLocaleString()} ft` : 'no elevation',
     ...(hp.hr != null ? [`${hp.hr} bpm`] : []), `${hp.d.toFixed(1)} mi`, ...layers].join(' · ') : ''
@@ -174,6 +189,9 @@ export function TerrainProfile(props: TerrainProfileProps) {
             </pattern>
             <pattern id={`shoe-${patternId}`} width="8" height="8" patternUnits="userSpaceOnUse">
               <rect width="8" height="8" fill="#392f60" /><circle cx="2" cy="4" r="1.5" fill="#e5ddff" /><circle cx="7" cy="4" r="1.5" fill="#e5ddff" />
+            </pattern>
+            <pattern id={`estimate-${patternId}`} width="6" height="6" patternUnits="userSpaceOnUse">
+              <path d="M0 6L6 0" stroke="#0b1016" strokeWidth="1" opacity=".55" />
             </pattern>
             <pattern id={`unknown-${patternId}`} width="8" height="8" patternUnits="userSpaceOnUse">
               <rect width="8" height="8" fill="#263442" /><path d="M0 8L8 0" stroke="#8aa0b4" strokeWidth="1" />

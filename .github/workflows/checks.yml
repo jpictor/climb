@@ -70,7 +70,7 @@ jobs:
 
   lambda-cdk:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       PYTHONDONTWRITEBYTECODE: "1"
       CDK_DISABLE_CLI_TELEMETRY: "true"
@@ -89,8 +89,13 @@ jobs:
           python -m venv app/.venv
           app/.venv/bin/pip install --disable-pip-version-check -r app/backend/requirements-dev.txt -r app/infra/requirements.txt
           (cd app/infra && npm ci --no-audit --no-fund)
+      - name: Rust toolchain from rust-toolchain.toml
+        working-directory: app/rust
+        run: rustup toolchain install
       - name: Build the Lambda bundle
         run: app/scripts/build_lambda.sh
+      - name: Build the Rust weather Lambdas
+        run: app/scripts/build_rust_lambda.sh
       - name: Run the analyzer from the bundle (native arm64)
         run: >-
           python -I -S -B -c "import sys; sys.path.insert(0,'app/build/lambda'); import numpy, defusedxml;
@@ -126,6 +131,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
+      - run: cargo test --workspace --release
       - run: cargo build --workspace --release
       - run: cargo check --workspace --all-targets --target aarch64-unknown-linux-gnu
       - run: cargo run -p climb-fixture-scan -- --root fixtures --report .tmp/fixture-scan.json

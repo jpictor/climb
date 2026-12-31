@@ -1,3 +1,4 @@
+use climb_contracts::time::epoch_in_range;
 use thiserror::Error;
 
 pub const SECONDS_PER_HOUR: i64 = 3_600;
@@ -49,7 +50,16 @@ pub fn validate_monotonic_utc(times: &[i64]) -> Result<(), AlignmentError> {
     }
 }
 
+fn validate_epochs(samples: &[TimedValue], epoch_s: i64) -> Result<(), AlignmentError> {
+    if !epoch_in_range(epoch_s) || samples.iter().any(|sample| !epoch_in_range(sample.epoch_s)) {
+        Err(AlignmentError::InvalidInterval)
+    } else {
+        Ok(())
+    }
+}
+
 pub fn interpolate_hourly(samples: &[TimedValue], epoch_s: i64) -> Result<f64, AlignmentError> {
+    validate_epochs(samples, epoch_s)?;
     if samples.iter().any(|sample| !sample.value.is_finite()) {
         return Err(AlignmentError::NonFinite);
     }
@@ -66,11 +76,17 @@ pub fn interpolate_hourly(samples: &[TimedValue], epoch_s: i64) -> Result<f64, A
         .windows(2)
         .find(|pair| pair[0].epoch_s < epoch_s && epoch_s < pair[1].epoch_s)
         .ok_or(AlignmentError::OutsideCoverage)?;
-    let gap = pair[1].epoch_s - pair[0].epoch_s;
+    let gap = pair[1]
+        .epoch_s
+        .checked_sub(pair[0].epoch_s)
+        .ok_or(AlignmentError::InvalidInterval)?;
     if gap > MAX_HOURLY_GAP_SECONDS {
         return Err(AlignmentError::MissingInterval);
     }
-    let fraction = (epoch_s - pair[0].epoch_s) as f64 / gap as f64;
+    let offset = epoch_s
+        .checked_sub(pair[0].epoch_s)
+        .ok_or(AlignmentError::InvalidInterval)?;
+    let fraction = offset as f64 / gap as f64;
     Ok(pair[0].value + fraction * (pair[1].value - pair[0].value))
 }
 
@@ -78,9 +94,12 @@ pub fn hold_interval<T: Copy>(
     intervals: &[IntervalValue<T>],
     epoch_s: i64,
 ) -> Result<T, AlignmentError> {
-    if intervals
-        .iter()
-        .any(|interval| interval.start_epoch_s >= interval.end_epoch_s)
+    if !epoch_in_range(epoch_s)
+        || intervals.iter().any(|interval| {
+            interval.start_epoch_s >= interval.end_epoch_s
+                || !epoch_in_range(interval.start_epoch_s)
+                || !epoch_in_range(interval.end_epoch_s)
+        })
     {
         return Err(AlignmentError::InvalidInterval);
     }
@@ -101,6 +120,7 @@ pub fn hold_snodas_daily(
     samples: &[TimedValue],
     epoch_s: i64,
 ) -> Result<HeldDailyValue, AlignmentError> {
+    validate_epochs(samples, epoch_s)?;
     if samples.iter().any(|sample| !sample.value.is_finite()) {
         return Err(AlignmentError::NonFinite);
     }
@@ -115,7 +135,9 @@ pub fn hold_snodas_daily(
         .rev()
         .find(|sample| sample.epoch_s <= epoch_s)
         .ok_or(AlignmentError::OutsideCoverage)?;
-    let age_seconds = epoch_s - sample.epoch_s;
+    let age_seconds = epoch_s
+        .checked_sub(sample.epoch_s)
+        .ok_or(AlignmentError::InvalidInterval)?;
     if age_seconds > MAX_SNODAS_AGE_SECONDS {
         return Err(AlignmentError::StaleSource);
     }

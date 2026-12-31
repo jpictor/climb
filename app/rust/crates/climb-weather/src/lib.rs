@@ -5,6 +5,7 @@
 pub mod alignment;
 pub mod cache;
 pub mod confidence;
+pub mod coverage;
 pub mod engine;
 pub mod lapse;
 pub mod precipitation;

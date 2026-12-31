@@ -1,0 +1,3 @@
+# Tools for app/scripts/build_rust_lambda.sh (Rust Lambda binaries without Docker), installed into app/.venv.
+cargo-zigbuild==0.25.1
+ziglang==0.17.1

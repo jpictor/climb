@@ -36,6 +36,8 @@ ROUTES = [
     ("PATCH", r"^/api/climbs/([^/]+)$", lambda s, u, b, m, g: s.update_climb(u, m.group(1), b), USER),
     ("DELETE", r"^/api/climbs/([^/]+)$", lambda s, u, b, m, g: s.delete_climb(u, m.group(1)), USER),
     ("POST", r"^/api/climbs/([^/]+)/reprocess$", lambda s, u, b, m, g: s.reprocess(u, m.group(1)), USER),
+    ("GET", r"^/api/climbs/([^/]+)/weather$", lambda s, u, b, m, g: s.get_weather(u, m.group(1)), USER),
+    ("POST", r"^/api/climbs/([^/]+)/weather$", lambda s, u, b, m, g: s.refresh_weather(u, m.group(1)), USER),
     ("PUT", r"^/api/climbs/([^/]+)/labels$", lambda s, u, b, m, g: s.put_labels(u, m.group(1), b), USER),
     ("GET", r"^/api/climbs/([^/]+)/gpx$", lambda s, u, b, m, g: s.gpx_download(u, m.group(1)), USER),
     ("POST", r"^/api/reprocess$", lambda s, u, b, m, g: s.reprocess_all(u, b), USER),
@@ -44,6 +46,7 @@ ROUTES = [
     ("GET", r"^/api/sysop/overview$", lambda s, u, b, m, g: s.sysop_overview(), SYSOP),
     ("GET", r"^/api/sysop/users$", lambda s, u, b, m, g: s.sysop_users(), SYSOP),
     ("POST", r"^/api/sysop/reprocess$", lambda s, u, b, m, g: s.sysop_reprocess(b), SYSOP),
+    ("POST", r"^/api/sysop/weather/backfill$", lambda s, u, b, m, g: s.sysop_weather_backfill(b), SYSOP),
     # Public profiles: readable without signing in. Private and unknown profiles both answer 404.
     ("GET", r"^/api/public/people$", lambda s, u, b, m, g: s.people(), PUBLIC),
     ("GET", r"^/api/public/u/([^/]+)$", lambda s, u, b, m, g: s.public_profile(m.group(1)), PUBLIC),

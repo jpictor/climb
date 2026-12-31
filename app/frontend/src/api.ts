@@ -3,8 +3,8 @@
 
 import { reportFailedRequest } from './errorReport'
 import type {
-  Climb, ClimbDetail, LabelsInput, Me, Person, Profile, ProfileInput, PublicClimb, PublicProfilePage, Settings,
-  SysopOverview, SysopUser, Upload,
+  Climb, ClimbDetail, LabelsInput, Me, OwnerWeatherSnapshot, Person, Profile, ProfileInput, PublicClimb,
+  PublicProfilePage, Settings, SysopOverview, SysopUser, Upload, WeatherCompact,
 } from './types'
 
 type TokenProvider = () => Promise<string | null>
@@ -94,6 +94,12 @@ export const api = {
    */
   reprocessAll: (onlyOutdated = true) =>
     call<{ queued: number; analyzer_version: string; analyzer_build: string }>('POST', '/api/reprocess', { only_outdated: onlyOutdated }),
+  /** The conditions estimate: its state and the owner snapshot (null until one exists). */
+  getWeather: (id: string) =>
+    call<{ weather: WeatherCompact | null; snapshot: OwnerWeatherSnapshot | null }>('GET', `/api/climbs/${encodeURIComponent(id)}/weather`),
+  /** Ask for the estimate again (409 outside the coverage, 503 where there are no weather functions). */
+  refreshWeather: (id: string) =>
+    call<{ weather: WeatherCompact }>('POST', `/api/climbs/${encodeURIComponent(id)}/weather`, {}),
   putLabels: (id: string, labels: LabelsInput) =>
     call<{ climb: Climb }>('PUT', `/api/climbs/${encodeURIComponent(id)}/labels`, labels),
   /** A short-lived link to the original GPX file. */

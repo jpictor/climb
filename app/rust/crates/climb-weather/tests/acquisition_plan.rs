@@ -86,3 +86,85 @@ fn malformed_indexes_and_non_allowlisted_requests_are_typed_errors() {
         PlanError::NotAllowlisted
     );
 }
+
+const WINDOW_GOLDEN: &str =
+    include_str!("../../../fixtures/contracts/weather-window-requests-v1.json");
+
+#[test]
+fn window_requests_match_the_golden_fixture() {
+    use climb_weather::source::{daily_requests, requests_for_window};
+    let golden: serde_json::Value = serde_json::from_str(WINDOW_GOLDEN).unwrap();
+    let windows = golden["windows"].as_array().unwrap();
+    assert_eq!(windows.len(), 4);
+    for window in windows {
+        let start = window["start_epoch_s"].as_i64().unwrap();
+        let end = window["end_epoch_s"].as_i64().unwrap();
+        let expected: Vec<AcquisitionRequest> =
+            serde_json::from_value(window["requests"].clone()).unwrap();
+        let actual = requests_for_window(start, end).unwrap();
+        assert_eq!(actual, expected, "window {}", window["name"]);
+        assert_eq!(requests_for_window(start, end).unwrap(), actual);
+        for (index, request) in actual.iter().enumerate() {
+            assert!(!actual[..index].contains(request), "duplicate request");
+            let plan = plan_acquisition(request).unwrap();
+            assert!(
+                plan.objects
+                    .iter()
+                    .all(|object| { climb_weather::source::ALLOWED_HOSTS.contains(&object.host) })
+            );
+        }
+        assert_eq!(
+            actual
+                .iter()
+                .filter(|request| request.variable == Variable::SurfaceHeight)
+                .count(),
+            1
+        );
+    }
+    let today = CalendarDate::parse(golden["daily"]["today"].as_str().unwrap()).unwrap();
+    let expected: Vec<AcquisitionRequest> =
+        serde_json::from_value(golden["daily"]["requests"].clone()).unwrap();
+    assert_eq!(daily_requests(&today).unwrap(), expected);
+    assert!(
+        daily_requests(&today)
+            .unwrap()
+            .iter()
+            .all(|request| request.product != Product::Hrrr)
+    );
+}
+
+#[test]
+fn invalid_windows_are_rejected_before_planning() {
+    use climb_contracts::time::{MAX_EPOCH_S, MIN_EPOCH_S};
+    use climb_weather::source::requests_for_window;
+    for (start, end) in [
+        (100, 100),
+        (200, 100),
+        (0, 48 * 3_600 + 1),
+        (i64::MIN, 0),
+        (0, i64::MAX),
+        (MIN_EPOCH_S - 1, MIN_EPOCH_S + 60),
+        (MAX_EPOCH_S - 60, MAX_EPOCH_S + 1),
+    ] {
+        assert_eq!(
+            requests_for_window(start, end).unwrap_err(),
+            PlanError::InvalidWindow
+        );
+    }
+    assert!(requests_for_window(0, 48 * 3_600).is_ok());
+}
+
+#[test]
+fn window_edges_on_whole_hours_add_exactly_one_hour_each_side() {
+    use climb_weather::source::requests_for_window;
+    let start = 1_767_225_600 + 10 * 3_600;
+    let requests = requests_for_window(start, start + 3_600).unwrap();
+    let runs = requests
+        .iter()
+        .filter(|request| {
+            request.product == Product::Hrrr && request.variable == Variable::Temperature2m
+        })
+        .map(|request| request.hour.unwrap().get())
+        .collect::<Vec<_>>();
+    assert_eq!(runs, vec![8, 9, 10, 11]);
+}

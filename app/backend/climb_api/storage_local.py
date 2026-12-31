@@ -2,7 +2,7 @@
 Filesystem storage for local development (mirrors storage_aws.AwsStore).
 
 Layout under the data directory:
-    objects/<key>                    raw uploads and results
+    objects/<key>                    raw uploads, results and weather-context/ snapshots
     table/<user>/settings.json
     table/<user>/profile.json
     table/<user>/climbs/<id>.json
@@ -172,3 +172,9 @@ class LocalStore:
     def delete_objects(self, keys):
         for key in keys:
             self._obj(key).unlink(missing_ok=True)
+
+    def delete_prefix(self, prefix):
+        """Delete every object under a prefix ending in "/" (weather-context/<user>/...)."""
+        folder = self._obj(prefix.rstrip("/"))
+        for path in sorted(folder.rglob("*"), reverse=True) if folder.is_dir() else []:
+            path.unlink() if path.is_file() else path.rmdir()

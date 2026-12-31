@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Deploy the Climb stacks (Data, Auth, Api, Web) for one environment.
+# Deploy the Climb stacks (Data, Auth, Weather, Api, Web) for one environment.
 #
 #   app/scripts/deploy.sh <env> --profile <aws-profile> [--yes] [extra cdk deploy args]
 #   app/scripts/deploy.sh dev --profile climb-deployer
 #   app/scripts/deploy.sh prod --profile climb-deployer -c permissionsBoundaryArn=arn:aws:iam::...
 #
-# Builds the Lambda bundle, then runs `cdk deploy --all`. CDK stops and asks before
-# any IAM or security change. --yes skips both questions (for unattended runs; review
-# `npx cdk diff` first). The account needs `cdk bootstrap` once per region.
+# Builds the Lambda bundle and the Rust weather Lambdas, then runs `cdk deploy --all`.
+# CDK stops and asks before any IAM or security change. --yes skips both questions (for
+# unattended runs; review `npx cdk diff` first). The account needs `cdk bootstrap` once per region.
 # Site files are published separately with app/scripts/publish_web.sh.
 set -euo pipefail
 USAGE="usage: app/scripts/deploy.sh <env> --profile <aws-profile> [--yes] [extra cdk deploy args]"
@@ -47,6 +47,7 @@ echo "Sign-in:      $SIGN_IN"
 confirm "Deploy?"
 
 "$APP/scripts/build_lambda.sh"
+"$APP/scripts/build_rust_lambda.sh"
 
 cd "$APP/infra"
 [[ -x node_modules/.bin/cdk ]] || npm ci --no-audit --no-fund
